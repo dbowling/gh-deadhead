@@ -1,19 +1,56 @@
 name: release
+# Releases automatically after CI passes on main, and still works for manually
+# pushed v* tags. gh extensions need a GitHub release with precompiled binaries.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 permissions:
   contents: write
   id-token: write
   attestations: write
+concurrency:
+  group: release
+  cancel-in-progress: false
 jobs:
   release:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      - name: Decide tag
+        id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=$(script/next-version.sh)
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release tag: ${tag:-none}"
+      - name: Create tag
+        if: steps.tag.outputs.tag != '' && github.ref_type != 'tag'
+        run: |
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
       - uses: cli/gh-extension-precompile@v2
+        if: steps.tag.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         with:
           build_script_override: script/build.sh
           generate_attestations: true
           go_version_file: go.mod
+          release_tag: ${{ steps.tag.outputs.tag }}
