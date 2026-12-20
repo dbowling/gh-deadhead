@@ -23,6 +23,36 @@ gh extension remove deadhead
 - `git` 2.38 or newer (needs `git merge-tree --write-tree`)
 - `gh` authenticated for GitHub features
 
+## Usage
+
+```bash
+gh deadhead list            # classify local branches with evidence
+gh deadhead list --json     # same, machine-readable
+```
+
+Flags: `--base`, `--remote`, `--no-fetch`, `--confidence safe|behind-remote|risky`.
+
+Branches are compared against the remote-tracking base (for example
+`origin/main`), never local `main`. Startup fetches only the base branch
+(`git fetch <remote> <base>`, no `--prune`) unless `--no-fetch` is given.
+
+Exit codes: `0` success, `1` runtime error, `2` usage error.
+
+### How a branch is judged merged
+
+| Level | Evidence (any one) |
+| --- | --- |
+| Safe | tip is an ancestor of base; every commit is in base by patch-id (rebase merge, cherry-pick); the branch diff has the same stable patch-id as one base commit (squash merge); merging the tip into base changes nothing (`git merge-tree --write-tree`) |
+| Behind Remote | the local tip is behind the remote branch, and that remote tip is proven merged |
+| Risky | no commit proof, but every changed file's version exists in base history at that path |
+
+Anything else is "Not in main" and is never preselected. Each changed file is
+marked `=` (same as base now), `~` (this version was in base, base changed it
+later) or `!` (this version never existed in base).
+
+`git merge-tree --write-tree` writes unreachable objects (never refs); `git gc`
+removes them.
+
 ## Safety model
 
 Every git operation is read-only until you confirm a deletion, and branches are
