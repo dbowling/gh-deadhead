@@ -36,6 +36,11 @@ go vet ./...
 go test -race ./...
 ```
 
+Dependencies are kept current by [Renovate](https://docs.renovatebot.com)
+(`renovate.json`). Renovate merges its own PRs once CI passes, after a
+three-day release-age delay. The Renovate GitHub App must be installed on the
+repository for this to run.
+
 Releases are built by `cli/gh-extension-precompile` when a `v*` tag is pushed.
 
 ## License
