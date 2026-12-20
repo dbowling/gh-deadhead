@@ -17,7 +17,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, a := range args {
 		switch a {
 		case "--version", "-v", "version":
-			fmt.Fprintf(stdout, "gh-deadhead %s\n", version.Version)
+			_, _ = fmt.Fprintf(stdout, "gh-deadhead %s\n", version.Version)
 			return 0
 		case "--help", "-h", "help":
 			usage(stdout)
@@ -29,7 +29,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `gh deadhead - safely prune merged local git branches
+	_, _ = fmt.Fprint(w, `gh deadhead - safely prune merged local git branches
 
 Usage:
   gh deadhead [flags]
