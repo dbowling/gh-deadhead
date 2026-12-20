@@ -36,13 +36,26 @@ go vet ./...
 go test -race ./...
 ```
 
+## Dependency Updates (Renovate)
+
+Dependencies are kept current by [Renovate](https://docs.renovatebot.com)
+(`renovate.json`). Renovate merges its own PRs once CI passes, after a
+three-day release-age delay. The Renovate GitHub App must be installed on the
+repository for this to run.
+
+## Releases
+
 Releases are automatic. When CI passes on `main`, the `release` workflow picks
 the next version from conventional commits since the last tag (`feat:` minor,
 `fix:` and anything else patch, `type!:` or `BREAKING CHANGE` major, minor
 while below 1.0), pushes the tag, and publishes precompiled binaries with
-`cli/gh-extension-precompile`. Commits that are only `docs:`, `ci:`, `chore:`,
+`cli/gh-extension-precompile`.
+
+Commits that are only `docs:`, `ci:`, `chore:`,
 `test:` or `style:` do not release. The first release is `v0.1.0`. Pushing a
 `v*` tag by hand also works.
+
+Releases are built by `cli/gh-extension-precompile` when a `v*` tag is pushed.
 
 ## License
 
