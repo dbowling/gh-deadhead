@@ -7,6 +7,6 @@ for p in "${platforms[@]}"; do
   os="${p%-*}"; arch="${p#*-}"; ext=""
   [ "$os" = windows ] && ext=".exe"
   GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath \
-    -ldflags "-s -w -X github.com/dbowling/gh-deadhead/internal/version.Version=${GITHUB_REF_NAME:-dev}" \
+    -ldflags "-s -w -X github.com/dbowling/gh-deadhead/internal/version.Version=${RELEASE_TAG:-${GITHUB_REF_NAME:-dev}}" \
     -o "dist/${p}${ext}" ./cmd/gh-deadhead
 done
