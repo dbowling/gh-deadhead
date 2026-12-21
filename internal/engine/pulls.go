@@ -209,7 +209,11 @@ func (s *stackResolver) reached(ctx context.Context, merge, parent string, depth
 	}
 	prs, _ := s.src.forNames(parent)
 	for _, p := range prs {
-		if !p.Merged() || !(p.HasCommit(merge) || p.HeadOID == merge || isAncestor(ctx, s.g, merge, p.HeadOID)) {
+		if !p.Merged() {
+			continue
+		}
+		containsMerge := p.HasCommit(merge) || p.HeadOID == merge || isAncestor(ctx, s.g, merge, p.HeadOID)
+		if !containsMerge {
 			continue
 		}
 		lvl := LevelSafe
