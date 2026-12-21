@@ -26,7 +26,10 @@ gh extension remove deadhead
 ## Usage
 
 ```bash
-gh deadhead                 # browse branches in a terminal UI (read-only for now)
+gh deadhead                 # browse branches in a terminal UI
+gh deadhead prune --dry-run # show what would be deleted
+gh deadhead prune           # delete proven-merged branches (asks first)
+gh deadhead undo            # list deleted branches
 gh deadhead list            # classify local branches with evidence
 gh deadhead list --json     # same, machine-readable
 ```
@@ -38,7 +41,9 @@ Branches are compared against the remote-tracking base (for example
 `origin/main`), never local `main`. Startup fetches only the base branch
 (`git fetch <remote> <base>`, no `--prune`) unless `--no-fetch` is given.
 
-Exit codes: `0` success, `1` runtime error, `2` usage error.
+Exit codes: `0` success, `1` runtime error, `2` usage error, `3` nothing
+deleted because it was not confirmed (or there was no terminal and no `--yes`),
+`4` some branches could not be deleted.
 
 ### Terminal UI
 
@@ -53,10 +58,11 @@ the left and details and changed files on the right.
 | `c` | confidence threshold picker |
 | `s` / `/` | sort by level, name, age / filter by name |
 | `o` | open the pull request in a browser |
+| `d` | delete the selected branches, after a confirmation screen (`y` to delete) |
 | `enter` | focus files, then open a file's diff (`b` toggles vs base now / vs merge-base, `esc` goes back) |
 | `?` / `q` | help / quit |
 
-Deleting and protecting branches are not available yet.
+Protecting branches is not available yet.
 
 Icons are auto-detected: Nerd Font or Powerline glyphs when such a font is
 installed, else Unicode, else ASCII (non-UTF-8 locale or `TERM=dumb`).
@@ -93,6 +99,31 @@ later) or `!` (this version never existed in base).
 
 `git merge-tree --write-tree` writes unreachable objects (never refs); `git gc`
 removes them.
+
+## Deleting and undo
+
+`gh deadhead prune` takes `--confidence`, `--dry-run`, `--yes`, `--remote-name`,
+`--base`, `--no-fetch`, `--no-github` and `--refresh`. Remote branches are never
+deleted yet. Branches that are "Not in main" or blocked are never deleted.
+
+Just before deleting, each branch is checked again: it must still be at the
+analyzed commit, not be checked out (except in the clean, unlocked linked
+worktree shown in the confirmation), and the base must not have been rewritten.
+Worktrees are removed with `git worktree remove`, never `--force`. **Removing a
+worktree also deletes its ignored files** (such as `.env`); the confirmation
+counts them, and undo cannot bring them back.
+
+Every deletion first saves the tip under `refs/gh-deadhead/trash/` and logs it
+in `<git-common-dir>/gh-deadhead/undo.jsonl`. These refs show up in
+`git log --all`, and keep the commits alive.
+
+```bash
+gh deadhead undo              # list, newest first
+gh deadhead undo feat/login   # restore a branch and its upstream settings
+gh deadhead undo --purge      # drop entries older than 90 days (--days N)
+```
+
+Undo does not recreate removed worktrees; it prints the command to do so.
 
 ## Safety model
 

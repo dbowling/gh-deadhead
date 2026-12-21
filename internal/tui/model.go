@@ -1,4 +1,4 @@
-// Package tui is the read-only terminal UI.
+// Package tui is the terminal UI.
 package tui
 
 import (
@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/dbowling/gh-deadhead/internal/engine"
+	"github.com/dbowling/gh-deadhead/internal/prune"
 )
 
 // Config wires the model to the outside world, so tests can replace it.
@@ -20,7 +21,10 @@ type Config struct {
 	// Load runs the analysis, reporting the plain branch list early.
 	Load func(ctx context.Context, onList func([]engine.Branch)) (*engine.Result, error)
 	// Diff returns the raw diff of a file, against the base now or the merge-base.
-	Diff      func(ctx context.Context, b *engine.Branch, f engine.File, vsBase bool) (string, error)
+	Diff func(ctx context.Context, b *engine.Branch, f engine.File, vsBase bool) (string, error)
+	// Plan and Delete remove branches; both nil means read-only.
+	Plan      func(ctx context.Context, res *engine.Result, names []string) prune.Plan
+	Delete    func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error)
 	Open      func(url string) error
 	Glyphs    Glyphs
 	Threshold engine.Level
@@ -71,6 +75,9 @@ type Model struct {
 
 	diff       viewport.Model
 	diffVsBase bool
+
+	screen screenKind
+	plan   prune.Plan
 }
 
 type listMsg []engine.Branch
@@ -202,6 +209,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.diff.GotoTop()
 		}
+	case planMsg:
+		if m.screen == screenBrowse && m.res != nil {
+			m.showPlan(prune.Plan(msg))
+		}
+	case reportMsg:
+		m.showReport(msg)
 	case openedMsg:
 		if msg.err != nil {
 			m.status = "could not open the browser: " + clean(msg.err.Error())
@@ -219,6 +232,9 @@ func (m *Model) quit() (tea.Model, tea.Cmd) {
 
 func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
+	if m.screen != screenBrowse {
+		return m.screenKey(msg)
+	}
 	if k == "ctrl+c" {
 		return m.quit()
 	}
@@ -253,7 +269,7 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "o":
 		return m, m.openPR()
 	case "d":
-		m.status = "read-only for now: deletion arrives in a later release"
+		return m, m.startDelete()
 	case "p":
 		m.status = "protecting branches arrives in a later release"
 	case "s":

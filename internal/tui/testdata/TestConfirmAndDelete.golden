@@ -1,0 +1,20 @@
+Confirm
+----------------------------------------------------------------------------------------------------
+Delete 1 local branch(es)
+  feat/login  SAFE    squash-merged in PR #98
+
+Remove 1 worktree(s)
+  /tmp/wt  (feat/login)
+      ! also deletes 2 ignored file(s) or folder(s); undo cannot restore them
+
+Remote branches: none will be touched
+
+Skipped (1)
+  fix/dirty-tree: dirty worktree
+
+
+
+
+
+
+y delete   n cancel   up/down scroll
