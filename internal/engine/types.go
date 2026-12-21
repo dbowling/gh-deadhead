@@ -1,0 +1,133 @@
+// Package engine classifies local branches as merged or not, using only git
+// evidence. GitHub evidence is layered on top in a later milestone.
+package engine
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Level is the confidence that a branch's work is in the base.
+type Level int
+
+// Levels, lowest to highest. Safe > BehindRemote > Risky.
+const (
+	LevelNone Level = iota
+	LevelRisky
+	LevelBehindRemote
+	LevelSafe
+)
+
+func (l Level) String() string {
+	switch l {
+	case LevelRisky:
+		return "risky"
+	case LevelBehindRemote:
+		return "behind-remote"
+	case LevelSafe:
+		return "safe"
+	}
+	return "none"
+}
+
+// MarshalText makes levels serialize as their names.
+func (l Level) MarshalText() ([]byte, error) { return []byte(l.String()), nil }
+
+// ParseLevel parses a --confidence value.
+func ParseLevel(s string) (Level, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "safe":
+		return LevelSafe, nil
+	case "behind-remote", "behind", "behind_remote":
+		return LevelBehindRemote, nil
+	case "risky":
+		return LevelRisky, nil
+	}
+	return LevelNone, fmt.Errorf("unknown confidence %q (want safe, behind-remote or risky)", s)
+}
+
+// Group is the top-level tab a branch belongs to.
+type Group string
+
+// Groups.
+const (
+	GroupClearly   Group = "clearly-merged"
+	GroupProbably  Group = "probably-merged"
+	GroupNotInMain Group = "not-in-main"
+)
+
+// Evidence is one proof (or the reason there is none).
+type Evidence struct {
+	Kind   string `json:"kind"`
+	Level  Level  `json:"level"`
+	Detail string `json:"detail"`
+}
+
+// File is one file changed between merge-base and tip.
+type File struct {
+	Path    string `json:"path"`
+	OldPath string `json:"old_path,omitempty"`
+	// Status: A added, M modified, D deleted, R renamed.
+	Status string `json:"status"`
+	// Marker: "=" same as base now, "~" this version was in base but base
+	// changed it later, "!" this version never existed in base.
+	Marker string `json:"marker"`
+}
+
+// Worktree describes where else a branch is checked out.
+type Worktree struct {
+	Path      string `json:"path"`
+	Main      bool   `json:"main"`
+	Locked    bool   `json:"locked"`
+	Dirty     int    `json:"dirty_files"`
+	Removable bool   `json:"removable"`
+}
+
+// Branch is the classification of one local branch.
+type Branch struct {
+	Name         string     `json:"name"`
+	Tip          string     `json:"tip"`
+	Upstream     string     `json:"upstream,omitempty"`
+	RemoteBranch string     `json:"remote_branch,omitempty"`
+	RemoteExists *bool      `json:"remote_exists,omitempty"`
+	RemoteTip    string     `json:"remote_tip,omitempty"`
+	Group        Group      `json:"group"`
+	Level        Level      `json:"level"`
+	Reason       string     `json:"reason,omitempty"`
+	Evidence     []Evidence `json:"evidence"`
+	Ahead        int        `json:"ahead"`
+	Behind       int        `json:"behind"`
+	Unpushed     int        `json:"unpushed_commits"`
+	LastCommit   time.Time  `json:"last_commit"`
+	Subject      string     `json:"subject"`
+	Current      bool       `json:"current,omitempty"`
+	Worktree     *Worktree  `json:"worktree,omitempty"`
+	Blockers     []string   `json:"blockers"`
+	Warnings     []string   `json:"warnings"`
+	Files        []File     `json:"files"`
+	Selectable   bool       `json:"selectable"`
+	Preselected  bool       `json:"preselected"`
+}
+
+// Result is the full analysis.
+type Result struct {
+	Remote        string    `json:"remote"`
+	Base          string    `json:"base"`
+	BaseRef       string    `json:"base_ref"`
+	BaseSHA       string    `json:"base_sha"`
+	Threshold     Level     `json:"threshold"`
+	RemoteChecked bool      `json:"remote_checked"`
+	Warnings      []string  `json:"warnings"`
+	Branches      []*Branch `json:"branches"`
+}
+
+// Options configure Analyze.
+type Options struct {
+	Dir       string // repository (any worktree)
+	Remote    string // default: origin, or the only remote
+	Base      string // default: remote HEAD, then main
+	NoFetch   bool
+	Threshold Level // default Safe
+	Workers   int   // default 8
+}
