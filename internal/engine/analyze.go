@@ -56,6 +56,11 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		want = defaultBranch
 	}
 	base := resolveBase(ctx, g, remote, want)
+	// The base can come from a config file in a cloned repository and is passed
+	// to git, so it must be a plain branch name, never an option or refspec.
+	if code, _, err := g.Status(ctx, "check-ref-format", "refs/heads/"+base); err != nil || code != 0 || strings.HasPrefix(base, "-") {
+		return nil, fmt.Errorf("invalid base branch name %q", base)
+	}
 	res.Base = base
 
 	if !o.NoFetch {
@@ -95,6 +100,8 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		wtByPath[w.path] = w
 	}
 	stashes := stashCounts(ctx, g)
+	pins := towerPins(ctx, g)
+	res.TowerPins = !o.IgnoreTowerPins
 	email, _ := g.String(ctx, "config", "user.email")
 
 	ws := make([]*work, len(refs))
@@ -260,6 +267,7 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		res.GitHub = src.client
 	}
 	for _, w := range ws {
+		w.b.Pinned = pins[w.b.Name]
 		finish(w, res, o, base, stashes, email)
 		res.Branches = append(res.Branches, w.b)
 	}
@@ -430,6 +438,18 @@ func finish(w *work, res *Result, o Options, base string, stashes map[string]int
 		default:
 			wt.Removable = true
 		}
+	}
+	for _, p := range o.Protect {
+		if p.Match(r.name) || (b.RemoteBranch != r.name && p.Match(b.RemoteBranch)) {
+			b.Protected = p.Reason
+			break
+		}
+	}
+	if b.Pinned && !o.IgnoreTowerPins && b.Protected == "" {
+		b.Protected = "pinned in Git Tower"
+	}
+	if b.Protected != "" {
+		b.Blockers = append(b.Blockers, "protected: "+b.Protected)
 	}
 	if n := stashes[r.name]; n > 0 {
 		b.Warnings = append(b.Warnings, fmt.Sprintf("%d stash(es) made on this branch", n))

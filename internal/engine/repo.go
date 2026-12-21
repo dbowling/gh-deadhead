@@ -74,7 +74,7 @@ func resolveRemote(ctx context.Context, g gitx.Runner, want string) (string, err
 	if len(remotes) == 1 {
 		return remotes[0], nil
 	}
-	return "", fmt.Errorf("cannot pick a remote (have %v); pass --remote", remotes)
+	return "", fmt.Errorf("cannot pick a remote (have %v); pass --remote-name", remotes)
 }
 
 // resolveBase: explicit, then refs/remotes/<remote>/HEAD, then "main".
@@ -227,4 +227,20 @@ func connectGitHub(ctx context.Context, g gitx.Runner, o Options, remote string,
 	cached := &github.Cached{Inner: client, Dir: dir, TTL: ttl, Refresh: o.Refresh,
 		Key: info.Host + "/" + info.Owner + "/" + info.Name}
 	return &prSource{client: cached, owner: info.Owner, memo: map[string]github.Result{}}, info.DefaultBranch
+}
+
+// towerPins returns the branches Git Tower marks as pinned.
+func towerPins(ctx context.Context, g gitx.Runner) map[string]bool {
+	m := map[string]bool{}
+	out, err := g.Run(ctx, "config", "-z", "--type=bool", "--get-regexp", `^branch\..*\.gtpinned$`)
+	if err != nil {
+		return m // exit 1 means none
+	}
+	for _, rec := range strings.Split(string(out), "\x00") {
+		k, v, _ := strings.Cut(rec, "\n")
+		if v == "true" {
+			m[strings.TrimSuffix(strings.TrimPrefix(k, "branch."), ".gtpinned")] = true
+		}
+	}
+	return m
 }

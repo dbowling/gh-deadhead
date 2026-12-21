@@ -1,0 +1,20 @@
+gh deadhead  base origin/main   threshold safe   sort level   1 selected
+ 1 Clearly merged (2)   2 Probably merged (2)   3 Not in main (1)
+----------------------------------------------------------------------------------------------------
+> [x] feat/login                     #98    SAFE     4d | * feat/login
+  [-] fix/dirty-tree                        SAFE    40d | PR #98 merged 2026-05-29
+                                                        |   Add login
+                                                        | 0 ahead, 7 behind origin/main
+                                                        | Proof: squash-merged in PR #98
+                                                        |
+                                                        | Files (3)
+                                                        |   = A auth/login.go
+                                                        |   ~ M auth/session.go
+                                                        |   ! R auth/old.go -> auth/token.go
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+----------------------------------------------------------------------------------------------------
+protect feat/login - comment (optional): why_   enter save, esc cancel

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/dbowling/gh-deadhead/internal/config"
 	"github.com/dbowling/gh-deadhead/internal/engine"
 	"github.com/dbowling/gh-deadhead/internal/prune"
 )
@@ -24,9 +26,15 @@ type Config struct {
 	Diff func(ctx context.Context, b *engine.Branch, f engine.File, vsBase bool) (string, error)
 	// Plan and Delete remove branches; both nil means read-only.
 	// remote adds remote-branch deletions that meet the threshold to the plan.
-	Plan      func(ctx context.Context, res *engine.Result, names []string, remote bool, threshold engine.Level) prune.Plan
-	Delete    func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error)
-	Open      func(url string) error
+	Plan   func(ctx context.Context, res *engine.Result, names []string, remote bool, threshold engine.Level) prune.Plan
+	Delete func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error)
+	Open   func(url string) error
+	// Protect adds a branch to the repository config and reports how git sees
+	// that file; Ignore adds it to .gitignore, or info/exclude when local.
+	Protect func(ctx context.Context, branch, comment string) (config.State, error)
+	Ignore  func(ctx context.Context, local bool) error
+	// Pager, when set, shows a file's diff with git's own pager.
+	Pager     func(b *engine.Branch, f engine.File, vsBase bool) *exec.Cmd
 	Glyphs    Glyphs
 	Threshold engine.Level
 	Now       func() time.Time
@@ -77,8 +85,12 @@ type Model struct {
 	diff       viewport.Model
 	diffVsBase bool
 
-	screen screenKind
-	plan   prune.Plan
+	screen  screenKind
+	plan    prune.Plan
+	prompt  promptKind
+	input   string
+	protect string // the branch being protected
+	keep    map[string]bool
 	// withRemote is this batch's opt-in to delete remote branches.
 	withRemote bool
 }
@@ -200,6 +212,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.res, m.loadErr = msg.res, msg.err
 		if m.res != nil {
 			m.preselect()
+			m.restoreSelection()
 		}
 	case diffMsg:
 		// Drop a late answer for a file or mode no longer shown.
@@ -218,6 +231,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case reportMsg:
 		m.showReport(msg)
+	case protectedMsg:
+		return m, m.afterProtect(msg)
+	case ignoredMsg:
+		return m, m.afterIgnore(msg)
+	case pagerMsg:
+		if msg.err != nil {
+			m.status = "pager failed: " + clean(msg.err.Error())
+		}
 	case openedMsg:
 		if msg.err != nil {
 			m.status = "could not open the browser: " + clean(msg.err.Error())
@@ -255,6 +276,8 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case m.picker:
 		m.pickerKey(k)
 		return m, nil
+	case m.prompt != promptNone:
+		return m, m.promptKey(msg)
 	case m.filtering:
 		m.filterKey(msg)
 		return m, nil
@@ -271,10 +294,14 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.pickerCur = int(engine.LevelSafe - m.threshold)
 	case "o":
 		return m, m.openPR()
+	case "m":
+		if m.cfg.Pager != nil && m.focus == focusFiles {
+			return m, m.openPager(false)
+		}
 	case "d":
 		return m, m.startDelete()
 	case "p":
-		m.status = "protecting branches arrives in a later release"
+		m.startProtect()
 	case "s":
 		m.sortMode = (m.sortMode + 1) % len(sortNames)
 		m.cursor = [3]int{}
@@ -364,6 +391,9 @@ func (m *Model) enter() (tea.Model, tea.Cmd) {
 	if m.focus == focusList {
 		m.focus, m.fileCur = focusFiles, 0
 		return m, nil
+	}
+	if m.cfg.Pager != nil {
+		return m, m.openPager(true)
 	}
 	m.focus = focusDiff
 	m.diffVsBase = true

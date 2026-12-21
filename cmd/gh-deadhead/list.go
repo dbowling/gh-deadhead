@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/dbowling/gh-deadhead/internal/engine"
-	"github.com/dbowling/gh-deadhead/internal/github"
 )
 
 func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -18,29 +17,35 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var (
 		asJSON  = fs.Bool("json", false, "print JSON")
-		base    = fs.String("base", "", "base branch (default: remote HEAD, then main)")
-		remote  = fs.String("remote-name", "", "git remote (default: origin)")
-		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
-		conf    = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
+		_       = fs.String("base", "", "base branch (default: remote HEAD, then main)")
+		_       = fs.String("remote-name", "", "git remote (default: origin)")
+		_       = fs.Bool("no-fetch", false, "do not fetch the base branch first")
+		_       = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
 		dir     = fs.String("C", "", "run as if started in `dir`")
 		noGH    = fs.Bool("no-github", false, "use git evidence only")
 		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 	)
-	fs.StringVar(remote, "remote", "", "deprecated alias of --remote-name")
+	fs.String("remote", "", "deprecated alias of --remote-name")
+	fs.Var(&stringList{}, "protect", "never delete branches matching `glob` (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
 		}
 		return exitUsage
 	}
-	lvl, err := engine.ParseLevel(*conf)
+	s, err := resolveSettings(ctx, fs, *dir)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
-	opts := engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl, Refresh: *refresh}
+	opts, err := engineOptions(s, *dir)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	opts.Refresh = *refresh
 	if !*noGH {
-		opts.GitHub = func(url string) (github.Client, error) { return github.NewFromRemoteURL(url) }
+		opts.GitHub = newGitHub
 	}
 	res, err := engine.Analyze(ctx, opts)
 	if err != nil {

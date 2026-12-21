@@ -15,17 +15,17 @@ import (
 type Glyphs struct {
 	Name                        string
 	Checked, Unchecked, Blocked string
-	Cursor, Branch, Warn        string
+	Cursor, Branch, Warn, Pin   string
 	Sep, Rule, Ellipsis, Dash   string
 }
 
 var (
 	nerdGlyphs = Glyphs{Name: "nerd", Checked: "\uf14a", Unchecked: "\uf096", Blocked: "\uf023",
-		Cursor: "\ue0b0", Branch: "\ue0a0", Warn: "\uf071", Sep: "│", Rule: "─", Ellipsis: "…", Dash: "—"}
+		Cursor: "\ue0b0", Branch: "\ue0a0", Warn: "\uf071", Pin: "\uf08d", Sep: "│", Rule: "─", Ellipsis: "…", Dash: "—"}
 	unicodeGlyphs = Glyphs{Name: "unicode", Checked: "☑", Unchecked: "☐", Blocked: "⊘",
-		Cursor: "▶", Branch: "⎇", Warn: "⚠", Sep: "│", Rule: "─", Ellipsis: "…", Dash: "—"}
+		Cursor: "▶", Branch: "⎇", Warn: "⚠", Pin: "⚑", Sep: "│", Rule: "─", Ellipsis: "…", Dash: "—"}
 	asciiGlyphs = Glyphs{Name: "ascii", Checked: "[x]", Unchecked: "[ ]", Blocked: "[-]",
-		Cursor: ">", Branch: "*", Warn: "!", Sep: "|", Rule: "-", Ellipsis: "...", Dash: "-"}
+		Cursor: ">", Branch: "*", Warn: "!", Pin: "P", Sep: "|", Rule: "-", Ellipsis: "...", Dash: "-"}
 )
 
 // Env is what glyph detection looks at.

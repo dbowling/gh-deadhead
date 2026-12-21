@@ -169,7 +169,11 @@ func (m *Model) listLines(width, height int) []string {
 		}
 		tail := fmt.Sprintf(" %-6s %s %4s", pr, badge(b.Level), relAge(m.cfg.Now(), b.LastCommit))
 		nameW := width - lipgloss.Width(mark) - lipgloss.Width(box) - lipgloss.Width(tail) - 2
-		name := fit(clean(b.Name), nameW, g.Ellipsis)
+		label := clean(b.Name)
+		if b.Pinned {
+			label = g.Pin + " " + label
+		}
+		name := fit(label, nameW, g.Ellipsis)
 		if i == cur && m.focus == focusList {
 			name = bold.Render(name)
 		}
@@ -267,6 +271,10 @@ func wrap(s string, width int) []string {
 
 func (m *Model) footer() string {
 	switch {
+	case m.prompt == promptComment:
+		return "protect " + clean(m.protect) + " - comment (optional): " + clean(m.input) + "_   enter save, esc cancel"
+	case m.prompt == promptIgnore:
+		return ".gh-deadhead.yml is untracked: g add to .gitignore, e add to .git/info/exclude, l leave it"
 	case m.filtering:
 		return "filter: " + clean(m.filter) + "_   enter keep, esc clear"
 	case m.status != "":
@@ -311,7 +319,8 @@ func helpLines(height int) []string {
 		"  enter            files, then a file's diff",
 		"  b (in a diff)    vs base now / vs merge-base",
 		"  d                delete the selected branches (asks first)",
-		"  p                protect (not yet available)",
+		"  p                protect the branch in .gh-deadhead.yml",
+		"  m                file diff vs merge-base in your pager (pager: true)",
 		"  q                quit",
 		"",
 		"File markers: = same as base now   ~ base moved on   ! never in base",

@@ -162,6 +162,47 @@ Dependencies are kept current by [Renovate](https://docs.renovatebot.com)
 three-day release-age delay. The Renovate GitHub App must be installed on the
 repository for this to run.
 
+## Configuration
+
+```bash
+gh deadhead config init
+```
+
+This writes a commented `.gh-deadhead.yml` at the repository root; `--global`
+writes `~/.gh-deadhead.yml`, `--stdout` prints it, and an existing file is only
+replaced with `--force`. A single value comes from the first of: flag,
+environment, repository file, home file. Protect lists from all of them are
+combined.
+
+| Key | Environment | Default |
+| --- | --- | --- |
+| `base` | `GH_DEADHEAD_BASE` | GitHub default branch |
+| `remote` | `GH_DEADHEAD_REMOTE` | `origin` |
+| `confidence` | `GH_DEADHEAD_CONFIDENCE` | `safe` |
+| `fetch` | `GH_DEADHEAD_FETCH` | `true` |
+| `protect` | `GH_DEADHEAD_PROTECT` (comma separated) | none |
+| `respect_tower_pins` | `GH_DEADHEAD_RESPECT_TOWER_PINS` | `true` |
+| `undo_retention_days` | `GH_DEADHEAD_UNDO_RETENTION_DAYS` | `90` |
+| `icons` | `GH_DEADHEAD_ICONS` | `auto` |
+| `pager` | `GH_DEADHEAD_PAGER` | `false` |
+| `stale` | `GH_DEADHEAD_STALE` | off |
+
+```yaml
+protect:
+  - pattern: release/*
+    comment: long-lived release branches
+```
+
+In a pattern `*` matches any characters, slashes included. `--protect <glob>`
+can be repeated. A rule matches the local or the remote branch name. Branches
+pinned in Git Tower (`branch.<name>.gtpinned`) are protected too. A config file
+with an unknown key or a bad pattern is an error, so a typo cannot silently drop
+a protection.
+
+A committed `.gh-deadhead.yml` applies to everyone who clones the repository,
+including its `confidence`. Press `p` in the UI to protect a branch; comments in
+the file are kept, and if the file is new you are offered to ignore it.
+
 ## Releases
 
 Releases are automatic. When CI passes on `main`, the `release` workflow picks
