@@ -34,6 +34,9 @@ func Restore(ctx context.Context, dir string, e Entry) error {
 	if e.Kind == KindRemote {
 		return restoreRemote(ctx, g, e)
 	}
+	if e.Kind == KindStash {
+		return restoreStash(ctx, g, e)
+	}
 	if code, _, err := g.Status(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+e.Name); err != nil {
 		return err
 	} else if code == 0 {
@@ -79,7 +82,7 @@ func Purge(ctx context.Context, dir string, days int, now time.Time) (int, error
 			continue
 		}
 		stamp, _, _ := strings.Cut(strings.TrimPrefix(ref, TrashPrefix), "/")
-		at, err := time.Parse(stampFormat, strings.TrimSuffix(stamp, remoteSuffix))
+		at, err := time.Parse(stampFormat, strings.TrimSuffix(strings.TrimSuffix(stamp, remoteSuffix), stashSuffix))
 		if err != nil || !at.Before(cutoff) {
 			continue
 		}

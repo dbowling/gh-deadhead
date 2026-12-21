@@ -239,6 +239,9 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if e.Kind == prune.KindRemote {
 				extra += "  (on " + e.Remote + ")"
 			}
+			if e.Kind == prune.KindStash {
+				extra += "  " + printable(e.Message)
+			}
 			if e.Worktree != "" {
 				extra += "  worktree " + e.Worktree
 			}

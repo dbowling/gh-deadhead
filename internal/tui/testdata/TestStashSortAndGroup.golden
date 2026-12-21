@@ -1,0 +1,16 @@
+Stashes (3)
+----------------------------------------------------------------------------------------------------
+feat/login                                         | On feat/login: form [31mwip
+>[ ] 05-31 On feat/login: form [31mwip (2)         | branch: feat/login
+fix/old                                            | date:   2026-05-31 18:00
+ [ ] 05-31 WIP on fix/old: 123 x (0)               | commit: aaaaaaaaaaaa
+(autostash)                                        | ! has untracked files
+ [ ] 05-31 autostash (0)                           | 
+                                                   | staged
+                                                   |   M app.txt                                    
+                                                   | untracked
+                                                   |   A notes.txt                                  
+                                                   | 
+                                                   | 
+                                                   | 
+space select   enter files   d drop   s sort   g group   ? help   q quit
