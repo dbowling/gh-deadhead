@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/dbowling/gh-deadhead/internal/version"
 )
@@ -23,8 +24,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		usage(stderr)
-		return exitUsage
+		return runTUI(ctx, args, stdout, stderr)
 	}
 	switch args[0] {
 	case "--version", "-v", "version":
@@ -36,6 +36,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "list":
 		return runList(ctx, args[1:], stdout, stderr)
 	}
+	if strings.HasPrefix(args[0], "-") {
+		return runTUI(ctx, args, stdout, stderr)
+	}
 	_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
 	usage(stderr)
 	return exitUsage
@@ -45,6 +48,7 @@ func usage(w io.Writer) {
 	_, _ = fmt.Fprint(w, `gh deadhead - safely prune merged local git branches
 
 Usage:
+  gh deadhead [flags]                 browse branches in a terminal UI
   gh deadhead list [--json] [flags]   classify local branches with evidence
   gh deadhead --version
 
@@ -53,6 +57,6 @@ Exit codes:
   1  runtime error (not a repo, git too old, base not found, ...)
   2  usage error
 
-Run 'gh deadhead list -h' for flags.
+Run 'gh deadhead list -h' or 'gh deadhead --no-fetch -h' for flags.
 `)
 }

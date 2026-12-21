@@ -26,6 +26,7 @@ gh extension remove deadhead
 ## Usage
 
 ```bash
+gh deadhead                 # browse branches in a terminal UI (read-only for now)
 gh deadhead list            # classify local branches with evidence
 gh deadhead list --json     # same, machine-readable
 ```
@@ -38,6 +39,29 @@ Branches are compared against the remote-tracking base (for example
 (`git fetch <remote> <base>`, no `--prune`) unless `--no-fetch` is given.
 
 Exit codes: `0` success, `1` runtime error, `2` usage error.
+
+### Terminal UI
+
+Three tabs (Clearly merged, Probably merged, Not in main) with a branch list on
+the left and details and changed files on the right.
+
+| Key | Action |
+| --- | --- |
+| `up`/`down`, `j`/`k` | move |
+| `tab`, `1` `2` `3` | switch group |
+| `space` / `a` | select one / all at or above the threshold |
+| `c` | confidence threshold picker |
+| `s` / `/` | sort by level, name, age / filter by name |
+| `o` | open the pull request in a browser |
+| `enter` | focus files, then open a file's diff (`b` toggles vs base now / vs merge-base, `esc` goes back) |
+| `?` / `q` | help / quit |
+
+Deleting and protecting branches are not available yet.
+
+Icons are auto-detected: Nerd Font or Powerline glyphs when such a font is
+installed, else Unicode, else ASCII (non-UTF-8 locale or `TERM=dumb`).
+Detection cannot tell whether your terminal uses that font, so override it with
+`--icons auto|nerd|unicode|ascii` or `GH_DEADHEAD_ICONS`.
 
 ### How a branch is judged merged
 

@@ -1,0 +1,24 @@
+gh deadhead  base origin/main   threshold safe   sort level   1 selected
+ 1 Clearly merged (2)   2 Probably merged (2)   3 Not in main (1)
+------------------------------------------------------------------------------------------------------------------------
+Confidence threshold
+
+  SAFE   safe
+> BEHIND behind-remote
+      Also branches whose merged remote or PR had commits you never pulled.
+  RISKY  risky
+
+enter apply   esc cancel
+
+
+
+
+
+
+
+
+
+
+
+------------------------------------------------------------------------------------------------------------------------
+space select  a all  c confidence  s sort  / filter  o open PR  enter files  tab next  ? help  q quit
