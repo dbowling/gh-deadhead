@@ -40,6 +40,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runList(ctx, args[1:], stdout, stderr)
 	case "config":
 		return runConfig(ctx, args[1:], stdout, stderr)
+	case "stash":
+		return runStash(ctx, args[1:], stdout, stderr)
 	case "prune":
 		return runPrune(ctx, args[1:], stdout, stderr)
 	case "undo":
@@ -62,6 +64,7 @@ Usage:
   gh deadhead prune [flags]           delete proven-merged local branches
   gh deadhead undo [<branch>|<n>]     list or restore deleted branches
   gh deadhead undo --purge            drop undo data older than 90 days
+  gh deadhead stash [list|show|drop]  review and drop stashes
   gh deadhead config init             write a commented .gh-deadhead.yml
   gh deadhead --version
 

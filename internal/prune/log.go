@@ -20,6 +20,8 @@ const TrashPrefix = "refs/gh-deadhead/trash/"
 const (
 	KindBranch   = "branch"
 	KindRemote   = "remote"
+	KindStash    = "stash"
+	stashSuffix  = "-stash"
 	remoteSuffix = "-remote" // keeps remote trash refs apart from local ones
 )
 
@@ -40,6 +42,7 @@ type Entry struct {
 	Config   []ConfigEntry `json:"config,omitempty"` // upstream and other branch settings
 	PR       int           `json:"pr,omitempty"`
 	Worktree string        `json:"worktree,omitempty"`
+	Message  string        `json:"message,omitempty"` // stash message
 }
 
 func logPath(ctx context.Context, g gitx.Runner) (string, error) {

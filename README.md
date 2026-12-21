@@ -162,6 +162,35 @@ Dependencies are kept current by [Renovate](https://docs.renovatebot.com)
 three-day release-age delay. The Renovate GitHub App must be installed on the
 repository for this to run.
 
+## Stashes
+
+```bash
+gh deadhead stash
+```
+
+Browse every stash: date, branch, message and files, with staged, unstaged and
+untracked changes shown separately. Flags show when the branch is deleted or
+prunable, the stash was made on the base, it is an autostash, or every tracked
+change is a file version the base has had (untracked files are not compared).
+Nothing is preselected. Keys: space select, enter files and diff, `s` sort by
+date or branch, `g` group, `d` drop (asks first).
+
+```bash
+gh deadhead stash list --json
+```
+
+```bash
+gh deadhead stash show --diff 0
+```
+
+```bash
+gh deadhead stash drop --dry-run 0 1
+```
+
+`drop` takes list numbers or commit IDs, finds each stash again by commit ID when
+it drops it, and saves it first: `gh deadhead undo` lists it and
+`gh deadhead undo stash:<id>` puts it back at the top of the stash list.
+
 ## Configuration
 
 ```bash
