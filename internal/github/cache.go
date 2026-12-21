@@ -90,6 +90,11 @@ func (c *Cached) save(cf cacheFile) {
 // RepoInfo is not cached: it is one tiny query and the base must be current.
 func (c *Cached) RepoInfo(ctx context.Context) (RepoInfo, error) { return c.Inner.RepoInfo(ctx) }
 
+// CheckDeletion is never cached: it guards a destructive action.
+func (c *Cached) CheckDeletion(ctx context.Context, names []string) (map[string][]string, error) {
+	return c.Inner.CheckDeletion(ctx, names)
+}
+
 // PullRequests serves fresh entries from disk and fetches only the rest.
 func (c *Cached) PullRequests(ctx context.Context, names []string) (map[string]Result, error) {
 	cf := c.load()

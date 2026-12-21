@@ -7,7 +7,7 @@ Remove 1 worktree(s)
   /tmp/wt  (feat/login)
       ! also deletes 2 ignored file(s) or folder(s); undo cannot restore them
 
-Remote branches: none will be touched
+Remote branches: kept (press r to delete them too)
 
 Skipped (1)
   fix/dirty-tree: dirty worktree
@@ -17,4 +17,4 @@ Skipped (1)
 
 
 
-y delete   n cancel   up/down scroll
+y delete   r remote branches   n cancel   up/down scroll

@@ -16,6 +16,13 @@ import (
 // `git log --all`.
 const TrashPrefix = "refs/gh-deadhead/trash/"
 
+// Entry kinds.
+const (
+	KindBranch   = "branch"
+	KindRemote   = "remote"
+	remoteSuffix = "-remote" // keeps remote trash refs apart from local ones
+)
+
 // ConfigEntry is one `branch.<name>.*` setting.
 type ConfigEntry struct {
 	Key   string `json:"key"`
@@ -24,7 +31,8 @@ type ConfigEntry struct {
 
 // Entry is one line of the undo log.
 type Entry struct {
-	Kind     string        `json:"kind"` // "branch"
+	Kind     string        `json:"kind"` // KindBranch or KindRemote
+	Remote   string        `json:"remote,omitempty"`
 	Time     time.Time     `json:"time"`
 	Name     string        `json:"name"`
 	SHA      string        `json:"sha"`

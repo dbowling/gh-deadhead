@@ -13,11 +13,11 @@ import (
 // DefaultRetentionDays is how long undo refs are kept by `undo --purge`.
 const DefaultRetentionDays = 90
 
-// Find picks an entry by its list number (1 is newest) or branch name (its
-// newest entry). entries are oldest first, as ReadLog returns them.
-func Find(entries []Entry, key string) (Entry, error) {
+// Find picks an entry by its list number (1 is newest) or by branch name,
+// taking the newest entry of the wanted kind. entries are oldest first.
+func Find(entries []Entry, key string, remote bool) (Entry, error) {
 	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].Name == key {
+		if entries[i].Name == key && (entries[i].Kind == KindRemote) == remote {
 			return entries[i], nil
 		}
 	}
@@ -31,6 +31,9 @@ func Find(entries []Entry, key string) (Entry, error) {
 // existing branch. Removed worktrees are not recreated.
 func Restore(ctx context.Context, dir string, e Entry) error {
 	g := gitx.Runner{Dir: dir}
+	if e.Kind == KindRemote {
+		return restoreRemote(ctx, g, e)
+	}
 	if code, _, err := g.Status(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+e.Name); err != nil {
 		return err
 	} else if code == 0 {
@@ -76,7 +79,7 @@ func Purge(ctx context.Context, dir string, days int, now time.Time) (int, error
 			continue
 		}
 		stamp, _, _ := strings.Cut(strings.TrimPrefix(ref, TrashPrefix), "/")
-		at, err := time.Parse(stampFormat, stamp)
+		at, err := time.Parse(stampFormat, strings.TrimSuffix(stamp, remoteSuffix))
 		if err != nil || !at.Before(cutoff) {
 			continue
 		}

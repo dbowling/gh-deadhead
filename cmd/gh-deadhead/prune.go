@@ -21,6 +21,7 @@ import (
 var (
 	stdin       io.Reader = os.Stdin
 	interactive           = func() bool { return term.IsTerminal(os.Stdin) }
+	newGitHub             = func(url string) (github.Client, error) { return github.NewFromRemoteURL(url) }
 )
 
 func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -30,7 +31,7 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		conf    = fs.String("confidence", "safe", "delete branches at or above: safe, behind-remote or risky")
 		dryRun  = fs.Bool("dry-run", false, "print what would be deleted and change nothing")
 		yes     = fs.Bool("yes", false, "do not ask for confirmation")
-		remotes = fs.Bool("remote", false, "also delete remote branches (not available yet)")
+		remotes = fs.Bool("remote", false, "also delete the remote branches (asked about separately)")
 		base    = fs.String("base", "", "base branch (default: the GitHub default branch)")
 		remote  = fs.String("remote-name", "", "git remote (default: origin)")
 		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
@@ -48,10 +49,6 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
 		return exitUsage
 	}
-	if *remotes {
-		_, _ = fmt.Fprintln(stderr, "--remote (deleting remote branches) is not available yet; use --remote-name to pick a git remote")
-		return exitUsage
-	}
 	lvl, err := engine.ParseLevel(*conf)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -59,7 +56,7 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	opts := engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl, Refresh: *refresh}
 	if !*noGH {
-		opts.GitHub = func(url string) (github.Client, error) { return github.NewFromRemoteURL(url) }
+		opts.GitHub = newGitHub
 	}
 	res, err := engine.Analyze(ctx, opts)
 	if err != nil {
@@ -76,6 +73,9 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 	}
 	plan := prune.Build(ctx, *dir, res, names)
+	if *remotes {
+		plan = prune.AddRemote(ctx, *dir, res, plan, lvl)
+	}
 	printPlan(stdout, lvl, plan)
 	switch {
 	case len(plan.Items) == 0 || *dryRun:
@@ -85,11 +85,20 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintln(stderr, "refusing to delete without a terminal; pass --yes (or --dry-run)")
 		return exitUnconfirmed
 	default:
-		_, _ = fmt.Fprintf(stdout, "\nDelete %d local branch(es)? [y/N] ", len(plan.Items))
-		line, _ := bufio.NewReader(stdin).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+		in := bufio.NewReader(stdin)
+		ask := func(question string) bool {
+			_, _ = fmt.Fprintf(stdout, "\n%s [y/N] ", question)
+			line, _ := in.ReadString('\n')
+			a := strings.ToLower(strings.TrimSpace(line))
+			return a == "y" || a == "yes"
+		}
+		if !ask(fmt.Sprintf("Delete %d local branch(es)?", len(plan.Items))) {
 			_, _ = fmt.Fprintln(stdout, "nothing deleted")
 			return exitUnconfirmed
+		}
+		if len(plan.Remote) > 0 && !ask(fmt.Sprintf("Also delete %d branch(es) on %s?", len(plan.Remote), plan.Remotes)) {
+			plan.Remote = nil
+			_, _ = fmt.Fprintln(stdout, "keeping the remote branches")
 		}
 	}
 	rep, err := prune.Execute(ctx, *dir, res, plan)
@@ -103,7 +112,13 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	for _, f := range rep.Failed {
 		_, _ = fmt.Fprintf(stderr, "not deleted: %s: %s\n", f.Name, f.Reason)
 	}
-	if len(rep.Failed) > 0 {
+	for _, e := range rep.DeletedRemote {
+		_, _ = fmt.Fprintf(stdout, "deleted %s/%s (was %s); restore with: gh deadhead undo --remote %s\n", e.Remote, e.Name, shortSHA(e.SHA), e.Name)
+	}
+	for _, f := range rep.FailedRemote {
+		_, _ = fmt.Fprintf(stderr, "remote branch not deleted: %s: %s\n", f.Name, f.Reason)
+	}
+	if len(rep.Failed) > 0 || len(rep.FailedRemote) > 0 {
 		return exitPartial
 	}
 	return exitOK
@@ -137,6 +152,21 @@ func printPlan(w io.Writer, lvl engine.Level, p prune.Plan) {
 			}
 		}
 	}
+	if p.Remotes != "" {
+		_, _ = fmt.Fprintf(w, "Remote branches to delete on %s: %d\n", p.Remotes, len(p.Remote))
+		for _, r := range p.Remote {
+			_, _ = fmt.Fprintf(w, "  %s  %s  %s\n", r.Branch, shortSHA(r.SHA), r.Level)
+			for _, x := range r.Warnings {
+				_, _ = fmt.Fprintf(w, "      warning: %s\n", x)
+			}
+		}
+		if len(p.RemoteSkipped) > 0 {
+			_, _ = fmt.Fprintf(w, "Remote branches kept: %d\n", len(p.RemoteSkipped))
+			for _, s := range p.RemoteSkipped {
+				_, _ = fmt.Fprintf(w, "  %s: %s\n", s.Name, s.Reason)
+			}
+		}
+	}
 	if len(p.Skipped) > 0 {
 		_, _ = fmt.Fprintf(w, "Skipped: %d\n", len(p.Skipped))
 		for _, s := range p.Skipped {
@@ -152,6 +182,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		purge = fs.Bool("purge", false, "remove undo data older than --days")
 		days  = fs.Int("days", prune.DefaultRetentionDays, "age in days for --purge")
 		dir   = fs.String("C", "", "run as if started in `dir`")
+		onRem = fs.Bool("remote", false, "restore the deleted remote branch of that name (pushes)")
 	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -160,7 +191,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if fs.NArg() > 1 || (*purge && fs.NArg() > 0) || *days < 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: gh deadhead undo [<branch>|<number>] | undo --purge [--days N]")
+		_, _ = fmt.Fprintln(stderr, "usage: gh deadhead undo [--remote] [<branch>|<number>] | undo --purge [--days N]")
 		return exitUsage
 	}
 	fail := func(err error) int {
@@ -189,6 +220,9 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if e.PR != 0 {
 				extra = fmt.Sprintf("  #%d", e.PR)
 			}
+			if e.Kind == prune.KindRemote {
+				extra += "  (on " + e.Remote + ")"
+			}
 			if e.Worktree != "" {
 				extra += "  worktree " + e.Worktree
 			}
@@ -196,7 +230,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return exitOK
 	}
-	e, err := prune.Find(entries, fs.Arg(0))
+	e, err := prune.Find(entries, fs.Arg(0), *onRem)
 	if err != nil {
 		return fail(err)
 	}

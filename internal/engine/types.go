@@ -88,31 +88,34 @@ type Worktree struct {
 
 // Branch is the classification of one local branch.
 type Branch struct {
-	Name         string     `json:"name"`
-	Tip          string     `json:"tip"`
-	Upstream     string     `json:"upstream,omitempty"`
-	RemoteBranch string     `json:"remote_branch,omitempty"`
-	RemoteExists *bool      `json:"remote_exists,omitempty"`
-	RemoteTip    string     `json:"remote_tip,omitempty"`
-	Group        Group      `json:"group"`
-	Level        Level      `json:"level"`
-	Reason       string     `json:"reason,omitempty"`
-	Evidence     []Evidence `json:"evidence"`
-	MergeBase    string     `json:"merge_base,omitempty"`
-	Ahead        int        `json:"ahead"`
-	Behind       int        `json:"behind"`
-	Unpushed     int        `json:"unpushed_commits"`
-	LastCommit   time.Time  `json:"last_commit"`
-	Subject      string     `json:"subject"`
-	Current      bool       `json:"current,omitempty"`
-	Worktree     *Worktree  `json:"worktree,omitempty"`
-	Blockers     []string   `json:"blockers"`
-	Warnings     []string   `json:"warnings"`
-	Files        []File     `json:"files"`
-	PR           *PRRef     `json:"pr,omitempty"` // the PR used for evidence
-	PRs          []PRRef    `json:"prs"`          // every PR sharing the name
-	Selectable   bool       `json:"selectable"`
-	Preselected  bool       `json:"preselected"`
+	Name         string `json:"name"`
+	Tip          string `json:"tip"`
+	Upstream     string `json:"upstream,omitempty"`
+	RemoteBranch string `json:"remote_branch,omitempty"`
+	RemoteExists *bool  `json:"remote_exists,omitempty"`
+	RemoteTip    string `json:"remote_tip,omitempty"`
+	Group        Group  `json:"group"`
+	Level        Level  `json:"level"`
+	// RemoteLevel is how sure we are that the remote branch's tip is in base.
+	// "none" when it is unmerged, missing or not available locally.
+	RemoteLevel Level      `json:"remote_level"`
+	Reason      string     `json:"reason,omitempty"`
+	Evidence    []Evidence `json:"evidence"`
+	MergeBase   string     `json:"merge_base,omitempty"`
+	Ahead       int        `json:"ahead"`
+	Behind      int        `json:"behind"`
+	Unpushed    int        `json:"unpushed_commits"`
+	LastCommit  time.Time  `json:"last_commit"`
+	Subject     string     `json:"subject"`
+	Current     bool       `json:"current,omitempty"`
+	Worktree    *Worktree  `json:"worktree,omitempty"`
+	Blockers    []string   `json:"blockers"`
+	Warnings    []string   `json:"warnings"`
+	Files       []File     `json:"files"`
+	PR          *PRRef     `json:"pr,omitempty"` // the PR used for evidence
+	PRs         []PRRef    `json:"prs"`          // every PR sharing the name
+	Selectable  bool       `json:"selectable"`
+	Preselected bool       `json:"preselected"`
 }
 
 // Result is the full analysis.
@@ -126,6 +129,8 @@ type Result struct {
 	PRData        bool      `json:"pr_data"`
 	Warnings      []string  `json:"warnings"`
 	Branches      []*Branch `json:"branches"`
+	// GitHub is the client used for PR data; nil when unavailable.
+	GitHub github.Client `json:"-"`
 }
 
 // Options configure Analyze.

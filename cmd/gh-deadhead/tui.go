@@ -23,7 +23,7 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var (
 		base    = fs.String("base", "", "base branch (default: the GitHub default branch)")
-		remote  = fs.String("remote", "", "remote name (default: origin)")
+		remote  = fs.String("remote-name", "", "git remote (default: origin)")
 		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
 		conf    = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
 		dir     = fs.String("C", "", "run as if started in `dir`")
@@ -31,6 +31,7 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 		icons   = fs.String("icons", "", "auto, nerd, unicode or ascii (default: GH_DEADHEAD_ICONS, then auto)")
 	)
+	fs.StringVar(remote, "remote", "", "deprecated alias of --remote-name")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
@@ -64,8 +65,12 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	b := browser.New("", io.Discard, io.Discard)
 	model := tui.New(ctx, tui.Config{
 		Glyphs: glyphs, Threshold: lvl, Open: b.Browse,
-		Plan: func(ctx context.Context, res *engine.Result, names []string) prune.Plan {
-			return prune.Build(ctx, *dir, res, names)
+		Plan: func(ctx context.Context, res *engine.Result, names []string, remote bool, lvl engine.Level) prune.Plan {
+			p := prune.Build(ctx, *dir, res, names)
+			if remote {
+				p = prune.AddRemote(ctx, *dir, res, p, lvl)
+			}
+			return p
 		},
 		Delete: func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error) {
 			return prune.Execute(ctx, *dir, res, p)

@@ -76,7 +76,7 @@ func TestDeleteAndRestore(t *testing.T) {
 		t.Fatalf("%+v %v", entries, err)
 	}
 
-	found, err := Find(entries, "feat/a")
+	found, err := Find(entries, "feat/a", false)
 	if err != nil {
 		t.Fatal(err)
 	}

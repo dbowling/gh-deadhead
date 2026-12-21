@@ -70,6 +70,9 @@ type Client interface {
 	RepoInfo(ctx context.Context) (RepoInfo, error)
 	// PullRequests returns PRs by head branch name.
 	PullRequests(ctx context.Context, names []string) (map[string]Result, error)
+	// CheckDeletion returns, per branch name, why it must not be deleted on
+	// GitHub. It is never cached.
+	CheckDeletion(ctx context.Context, names []string) (map[string][]string, error)
 }
 
 // SameOwner compares GitHub logins case-insensitively.
@@ -82,6 +85,20 @@ type Fake struct {
 	// Queries records every PullRequests call's names.
 	Queries [][]string
 	Err     error
+	// Blocked is what CheckDeletion reports, per branch.
+	Blocked map[string][]string
+}
+
+// CheckDeletion implements Client.
+func (f *Fake) CheckDeletion(_ context.Context, names []string) (map[string][]string, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	out := map[string][]string{}
+	for _, n := range names {
+		out[n] = f.Blocked[n]
+	}
+	return out, nil
 }
 
 // RepoInfo implements Client.

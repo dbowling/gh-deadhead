@@ -1,0 +1,20 @@
+Confirm remote deletion
+----------------------------------------------------------------------------------------------------
+Also delete 1 branch(es) on origin
+This affects everyone who uses the repository.
+
+  feat/login  SAFE    01234567
+
+
+
+
+
+
+
+
+
+
+
+
+
+y delete local and remote   n back
