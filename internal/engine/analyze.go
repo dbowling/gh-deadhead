@@ -12,14 +12,16 @@ import (
 
 // work is the per-branch scratch state between passes.
 type work struct {
-	ref     refInfo
-	b       *Branch
-	local   *subject
-	remote  *subject // the remote tip, when it is ahead of local and present locally
-	reflog  []string
-	wtDirty int
-	wtErr   error
-	authors []string
+	ref      refInfo
+	b        *Branch
+	local    *subject
+	remote   *subject // the remote tip, when it is ahead of local and present locally
+	reflog   []string
+	wtDirty  int
+	wtErr    error
+	authors  []string
+	gitLevel Level
+	verdict  prVerdict
 }
 
 // Analyze classifies every local branch. It never modifies the repository
@@ -43,8 +45,14 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := resolveBase(ctx, g, remote, o.Base)
-	res := &Result{Remote: remote, Base: base, Threshold: o.Threshold, Warnings: []string{}}
+	res := &Result{Remote: remote, Threshold: o.Threshold, Warnings: []string{}}
+	src, defaultBranch := connectGitHub(ctx, g, o, remote, res)
+	want := o.Base
+	if want == "" {
+		want = defaultBranch
+	}
+	base := resolveBase(ctx, g, remote, want)
+	res.Base = base
 
 	if !o.NoFetch {
 		if _, err := g.Run(ctx, "fetch", "--quiet", remote, base); err != nil {
@@ -101,8 +109,26 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 			b.RemoteExists = &ok
 			b.RemoteTip = sha
 		}
+		b.PRs = []PRRef{}
 		ws[i] = &work{ref: r, b: b}
 	}
+
+	// PR lookups run alongside pass 1.
+	var prErr error
+	prDone := make(chan struct{})
+	go func() {
+		defer close(prDone)
+		if src == nil {
+			return
+		}
+		var names []string
+		for _, w := range ws {
+			if w.b.Name != base {
+				names = append(names, w.b.Name, w.b.RemoteBranch)
+			}
+		}
+		prErr = src.load(ctx, names)
+	}()
 
 	// Pass 1 (parallel, per branch): cheap facts and per-commit proofs.
 	parallel(o.Workers, len(ws), func(i int) {
@@ -147,6 +173,13 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		}
 	})
 
+	<-prDone
+	if prErr != nil {
+		res.Warnings = append(res.Warnings, "could not load pull requests, using git evidence only: "+prErr.Error())
+		src = nil
+	}
+	res.PRData = src != nil
+
 	// Pass 2 (global): the single log passes over base.
 	var subs []*subject
 	for _, w := range ws {
@@ -157,7 +190,7 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		return nil, err
 	}
 
-	// Pass 3 (parallel, per branch): decide.
+	// Pass 3 (parallel, per branch): git proofs and the chosen PR.
 	parallel(o.Workers, len(ws), func(i int) {
 		w := ws[i]
 		b := w.b
@@ -166,8 +199,7 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		if w.local.ancestor {
 			ev = []Evidence{ancestorEvidence(w.reflog, sh.baseName)}
 		}
-		lvl := maxLevel(ev)
-		if lvl < LevelSafe && w.remote != nil {
+		if maxLevel(ev) < LevelSafe && w.remote != nil {
 			if rev, _ := sh.evaluate(ctx, w.remote); maxLevel(rev) == LevelSafe {
 				ev = append(ev, Evidence{Kind: "behind-remote", Level: LevelBehindRemote,
 					Detail: fmt.Sprintf("tip is behind %s/%s (%s), which is in %s: %s",
@@ -175,17 +207,35 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 			}
 		}
 		b.Evidence = append(b.Evidence[:0], ev...)
-		b.Level = maxLevel(ev)
-		switch {
-		case b.Level == LevelSafe:
-			b.Group = GroupClearly
-		case b.Level > LevelNone:
-			b.Group = GroupProbably
-		default:
-			b.Group = GroupNotInMain
-			b.Reason = notInMainReason(b, sh.baseName)
+		w.gitLevel = maxLevel(ev)
+		if src != nil && b.Name != base {
+			prs, more := src.forNames(b.Name, b.RemoteBranch)
+			w.verdict = judgePR(ctx, g, prs, b.Tip, base)
+			b.PRs = prRefs(prs, w.verdict.pr, w.verdict.match)
+			for k := range b.PRs {
+				if b.PRs[k].Selected {
+					b.PR = &b.PRs[k]
+				}
+			}
+			if len(prs) > 1 {
+				b.Warnings = append(b.Warnings, fmt.Sprintf("%d PRs share this branch name (using #%d)", len(prs), w.verdict.pr.Number))
+			}
+			if more {
+				b.Warnings = append(b.Warnings, "more PRs share this name than were checked (newest 10)")
+			}
 		}
 	})
+
+	// Pass 4 (serial): stacked parents, then the final group.
+	stack := &stackResolver{g: g, src: src, baseRef: baseRef, base: base, local: map[string]localProof{}}
+	for _, w := range ws {
+		stack.local[w.b.Name] = localProof{tip: w.b.Tip, level: w.gitLevel}
+	}
+	for _, w := range ws {
+		if err := decide(ctx, w, stack, sh.baseName); err != nil {
+			res.Warnings = append(res.Warnings, "could not follow stacked PR for "+w.b.Name+": "+err.Error())
+		}
+	}
 
 	for _, w := range ws {
 		finish(w, res, o, base, stashes, email)
@@ -235,19 +285,79 @@ func ancestorEvidence(reflog []string, baseName string) Evidence {
 		Detail: "tip is an ancestor of " + baseName + " (merge commit or fast-forward)"}
 }
 
-func notInMainReason(b *Branch, baseName string) string {
+func notInMainReason(b *Branch, baseName string, havePR bool) string {
 	exists := b.RemoteExists != nil && *b.RemoteExists
 	switch {
 	case exists && b.RemoteTip == b.Tip:
-		return "pushed, not merged into " + baseName + " (PR state needs GitHub data)"
+		if havePR {
+			return "pushed, no PR"
+		}
+		return "pushed, not merged into " + baseName + " (no PR data)"
 	case exists:
 		return "pushed, but local and remote differ and neither is merged into " + baseName
 	case b.Upstream != "" && b.RemoteExists != nil:
+		if havePR {
+			return "upstream is gone, no PR found, and the work is not in " + baseName
+		}
 		return "upstream is gone and the work is not in " + baseName
 	case b.Ahead > 0:
 		return fmt.Sprintf("never pushed: %d commits not in %s", b.Ahead, baseName)
 	}
 	return "not merged into " + baseName
+}
+
+// decide combines git and PR evidence into the branch's level and group.
+func decide(ctx context.Context, w *work, stack *stackResolver, baseName string) error {
+	b, v := w.b, w.verdict
+	var err error
+	prLevel := v.level
+	stackNote := ""
+	if v.stacked && w.gitLevel < prLevel {
+		var parent Level
+		parent, err = stack.reached(ctx, v.pr.MergeCommit, v.pr.BaseRef, 1)
+		if parent < prLevel {
+			prLevel = parent
+		}
+		if parent == LevelNone {
+			stackNote = fmt.Sprintf("PR #%d merged into %s, which is not in %s yet", v.pr.Number, v.pr.BaseRef, baseName)
+		}
+	}
+	if v.evidence != nil && prLevel > LevelNone {
+		e := *v.evidence
+		e.Level = prLevel
+		if v.stacked {
+			e.Detail += " (stacked on " + v.pr.BaseRef + ")"
+		}
+		b.Evidence = append(b.Evidence, e)
+	}
+	lvl := max(w.gitLevel, prLevel)
+	if v.vetoRisky && lvl < LevelSafe {
+		lvl = LevelNone
+		b.Evidence = []Evidence{}
+	}
+	if lvl == LevelSafe && v.pr != nil && v.pr.State == "OPEN" {
+		b.Warnings = append(b.Warnings, fmt.Sprintf("open PR #%d uses this branch", v.pr.Number))
+	}
+	b.Level = lvl
+	switch {
+	case lvl == LevelSafe:
+		b.Group = GroupClearly
+	case lvl > LevelNone:
+		b.Group = GroupProbably
+	default:
+		b.Group = GroupNotInMain
+		switch {
+		case stackNote != "":
+			b.Reason = stackNote
+		case v.reason != "":
+			b.Reason = v.reason
+		default:
+			b.Reason = notInMainReason(b, baseName, stack.src != nil)
+		}
+	}
+	// Strongest evidence last: it is the one shown in lists.
+	sort.SliceStable(b.Evidence, func(i, j int) bool { return b.Evidence[i].Level < b.Evidence[j].Level })
+	return err
 }
 
 // finish adds blockers, warnings and selection state.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dbowling/gh-deadhead/internal/engine"
+	"github.com/dbowling/gh-deadhead/internal/github"
 )
 
 func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -22,6 +23,8 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
 		conf    = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
 		dir     = fs.String("C", "", "run as if started in `dir`")
+		noGH    = fs.Bool("no-github", false, "use git evidence only")
+		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -34,7 +37,11 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
-	res, err := engine.Analyze(ctx, engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl})
+	opts := engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl, Refresh: *refresh}
+	if !*noGH {
+		opts.GitHub = func(url string) (github.Client, error) { return github.NewFromRemoteURL(url) }
+	}
+	res, err := engine.Analyze(ctx, opts)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "error:", err)
 		return exitError
@@ -77,7 +84,11 @@ func printList(w io.Writer, res *engine.Result) {
 			if len(b.Evidence) > 0 {
 				why = b.Evidence[len(b.Evidence)-1].Detail
 			}
-			_, _ = fmt.Fprintf(w, " %s %-14s %-32s %5s  %s\n", mark, b.Level, b.Name, age(b.LastCommit), why)
+			pr := ""
+			if b.PR != nil {
+				pr = fmt.Sprintf("#%d", b.PR.Number)
+			}
+			_, _ = fmt.Fprintf(w, " %s %-14s %-32s %-6s %5s  %s\n", mark, b.Level, b.Name, pr, age(b.LastCommit), why)
 			if len(b.Blockers) > 0 {
 				_, _ = fmt.Fprintf(w, "      blocked: %s\n", strings.Join(b.Blockers, "; "))
 			}

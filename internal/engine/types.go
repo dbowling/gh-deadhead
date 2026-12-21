@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/dbowling/gh-deadhead/internal/github"
 )
 
 // Level is the confidence that a branch's work is in the base.
@@ -106,6 +108,8 @@ type Branch struct {
 	Blockers     []string   `json:"blockers"`
 	Warnings     []string   `json:"warnings"`
 	Files        []File     `json:"files"`
+	PR           *PRRef     `json:"pr,omitempty"` // the PR used for evidence
+	PRs          []PRRef    `json:"prs"`          // every PR sharing the name
 	Selectable   bool       `json:"selectable"`
 	Preselected  bool       `json:"preselected"`
 }
@@ -118,6 +122,7 @@ type Result struct {
 	BaseSHA       string    `json:"base_sha"`
 	Threshold     Level     `json:"threshold"`
 	RemoteChecked bool      `json:"remote_checked"`
+	PRData        bool      `json:"pr_data"`
 	Warnings      []string  `json:"warnings"`
 	Branches      []*Branch `json:"branches"`
 }
@@ -130,4 +135,8 @@ type Options struct {
 	NoFetch   bool
 	Threshold Level // default Safe
 	Workers   int   // default 8
+	// GitHub builds a client for the remote's URL. Nil means git evidence only.
+	GitHub   func(remoteURL string) (github.Client, error)
+	CacheTTL time.Duration // default 15m
+	Refresh  bool          // ignore cached PR data
 }
