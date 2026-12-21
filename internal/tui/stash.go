@@ -457,7 +457,7 @@ func (m *StashModel) listPane(width, height int) []string {
 		if i == m.cursor {
 			mark, cur = g.Cursor, len(lines)
 		}
-		line := fmt.Sprintf("%s%s %s %s (%d)", mark, box, s.Time.Local().Format("01-02"), label, s.FileCount)
+		line := fmt.Sprintf("%s%s %s %s (%d)", mark, box, s.Time.Format("01-02"), label, s.FileCount)
 		line = fit(line, width, g.Ellipsis)
 		if i == m.cursor {
 			line = reverse.Render(line)
@@ -471,7 +471,7 @@ func (m *StashModel) listPane(width, height int) []string {
 func (m *StashModel) detailPane(width, height int) []string {
 	s := m.current()
 	lines := wrap(clean(s.Subject), width)
-	lines = append(lines, "branch: "+clean(BranchLabel(*s)), "date:   "+s.Time.Local().Format("2006-01-02 15:04"), fmt.Sprintf("commit: %.12s", s.SHA))
+	lines = append(lines, "branch: "+clean(BranchLabel(*s)), "date:   "+s.Time.Format("2006-01-02 15:04"), fmt.Sprintf("commit: %.12s", s.SHA))
 	for _, f := range StashFlags(*s) {
 		lines = append(lines, styled(yellow, wrap(m.cfg.Glyphs.Warn+" "+f, width))...)
 	}
