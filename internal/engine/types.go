@@ -98,6 +98,7 @@ type Branch struct {
 	Level        Level      `json:"level"`
 	Reason       string     `json:"reason,omitempty"`
 	Evidence     []Evidence `json:"evidence"`
+	MergeBase    string     `json:"merge_base,omitempty"`
 	Ahead        int        `json:"ahead"`
 	Behind       int        `json:"behind"`
 	Unpushed     int        `json:"unpushed_commits"`
@@ -139,4 +140,7 @@ type Options struct {
 	GitHub   func(remoteURL string) (github.Client, error)
 	CacheTTL time.Duration // default 15m
 	Refresh  bool          // ignore cached PR data
+	// OnList, when set, receives the branch names, tips and ages as soon as
+	// they are known, before the slower proofs run. The values are copies.
+	OnList func([]Branch)
 }

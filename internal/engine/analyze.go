@@ -113,6 +113,14 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		ws[i] = &work{ref: r, b: b}
 	}
 
+	if o.OnList != nil {
+		quick := make([]Branch, len(ws))
+		for i, w := range ws {
+			quick[i] = Branch{Name: w.b.Name, Tip: w.b.Tip, LastCommit: w.b.LastCommit, Current: w.b.Current}
+		}
+		o.OnList(quick)
+	}
+
 	// PR lookups run alongside pass 1.
 	var prErr error
 	prDone := make(chan struct{})
@@ -136,6 +144,7 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		r, b := w.ref, w.b
 		w.local = prepare(ctx, g, baseRef, r.sha, merged[r.name])
 		b.Ahead, b.Behind = w.local.ahead, w.local.behind
+		b.MergeBase = w.local.mb
 		if w.local.ancestor {
 			if out, err := g.String(ctx, "reflog", "show", "--format=%gs", "refs/heads/"+r.name); err == nil && out != "" {
 				w.reflog = strings.Split(out, "\n")

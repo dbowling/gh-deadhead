@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"sync/atomic"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/cli/go-gh/v2/pkg/browser"
+	"github.com/cli/go-gh/v2/pkg/term"
+
+	"github.com/dbowling/gh-deadhead/internal/engine"
+	"github.com/dbowling/gh-deadhead/internal/github"
+	"github.com/dbowling/gh-deadhead/internal/tui"
+)
+
+func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("gh deadhead", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var (
+		base    = fs.String("base", "", "base branch (default: the GitHub default branch)")
+		remote  = fs.String("remote", "", "remote name (default: origin)")
+		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
+		conf    = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
+		dir     = fs.String("C", "", "run as if started in `dir`")
+		noGH    = fs.Bool("no-github", false, "use git evidence only")
+		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
+		icons   = fs.String("icons", "", "auto, nerd, unicode or ascii (default: GH_DEADHEAD_ICONS, then auto)")
+	)
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
+		return exitUsage
+	}
+	lvl, err := engine.ParseLevel(*conf)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	glyphs, err := tui.ResolveGlyphs(*icons, tui.DefaultEnv())
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if f, ok := stdout.(*os.File); !ok || !term.IsTerminal(f) || !term.IsTerminal(os.Stdin) {
+		_, _ = fmt.Fprintln(stderr, "the interactive view needs a terminal; use 'gh deadhead list'")
+		return exitUsage
+	}
+
+	opts := engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl, Refresh: *refresh}
+	if !*noGH {
+		opts.GitHub = func(url string) (github.Client, error) { return github.NewFromRemoteURL(url) }
+	}
+	var baseRef atomic.Value
+	b := browser.New("", io.Discard, io.Discard)
+	model := tui.New(ctx, tui.Config{
+		Glyphs: glyphs, Threshold: lvl, Open: b.Browse,
+		Diff: tui.GitDiff(*dir, func() string { s, _ := baseRef.Load().(string); return s }),
+		Load: func(ctx context.Context, onList func([]engine.Branch)) (*engine.Result, error) {
+			o := opts
+			o.OnList = onList
+			res, err := engine.Analyze(ctx, o)
+			if res != nil {
+				baseRef.Store(res.BaseSHA)
+			}
+			return res, err
+		},
+	})
+	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		return exitError
+	}
+	if err := model.Err(); err != nil {
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		return exitError
+	}
+	return exitOK
+}
