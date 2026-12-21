@@ -34,6 +34,7 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_       = fs.String("icons", "", "auto, nerd, unicode or ascii (default: GH_DEADHEAD_ICONS, then auto)")
 	)
 	fs.String("remote", "", "deprecated alias of --remote-name")
+	fs.String("stale", "", "mark unmerged branches untouched this long, such as 90d")
 	fs.Var(&stringList{}, "protect", "never delete branches matching `glob` (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {

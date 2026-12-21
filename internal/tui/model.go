@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -85,12 +86,13 @@ type Model struct {
 	diff       viewport.Model
 	diffVsBase bool
 
-	screen  screenKind
-	plan    prune.Plan
-	prompt  promptKind
-	input   string
-	protect string // the branch being protected
-	keep    map[string]bool
+	screen    screenKind
+	plan      prune.Plan
+	prompt    promptKind
+	input     string
+	protect   string // the branch being protected
+	keep      map[string]bool
+	staleOnly bool
 	// withRemote is this batch's opt-in to delete remote branches.
 	withRemote bool
 }
@@ -148,7 +150,7 @@ func (m *Model) rows() []*engine.Branch {
 	var out []*engine.Branch
 	needle := strings.ToLower(m.filter)
 	for _, b := range m.res.Branches {
-		if b.Group == tabGroups[m.tab] && strings.Contains(strings.ToLower(b.Name), needle) {
+		if b.Group == tabGroups[m.tab] && (!m.staleOnly || b.Stale) && strings.Contains(strings.ToLower(b.Name), needle) {
 			out = append(out, b)
 		}
 	}
@@ -166,6 +168,23 @@ func (m *Model) rows() []*engine.Branch {
 		return a.Name < b.Name
 	})
 	return out
+}
+
+func (m *Model) anyStale() bool {
+	return m.res != nil && slices.ContainsFunc(m.res.Branches, func(b *engine.Branch) bool { return b.Stale })
+}
+
+func (m *Model) toggleStale() {
+	if !m.staleOnly && !m.anyStale() {
+		m.status = "no stale branches (set --stale, such as 90d)"
+		return
+	}
+	m.staleOnly, m.cursor = !m.staleOnly, [3]int{}
+	m.status = "showing all branches"
+	if m.staleOnly {
+		// Stale branches are all unmerged.
+		m.tab, m.status = slices.Index(tabGroups[:], engine.GroupNotInMain), "showing stale branches only (t for all)"
+	}
 }
 
 func (m *Model) current() *engine.Branch {
@@ -292,6 +311,8 @@ func (m *Model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "c":
 		m.picker = true
 		m.pickerCur = int(engine.LevelSafe - m.threshold)
+	case "t":
+		m.toggleStale()
 	case "o":
 		return m, m.openPR()
 	case "m":

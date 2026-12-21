@@ -162,6 +162,14 @@ Dependencies are kept current by [Renovate](https://docs.renovatebot.com)
 three-day release-age delay. The Renovate GitHub App must be installed on the
 repository for this to run.
 
+## Age and stale branches
+
+The list shows each branch's age from its last commit; `s` in the UI and
+`list --sort name|age|level` reorder it. With `--stale 90d` (or the `stale`
+setting; units `h`, `d`, `w`, `mo`, `y`) unmerged branches untouched that long
+are marked with `*`, `t` in the UI shows only those, and `list --stale-only`
+prints only those. Stale is information: it never selects or deletes anything.
+
 ## Stashes
 
 ```bash
@@ -214,7 +222,7 @@ combined.
 | `undo_retention_days` | `GH_DEADHEAD_UNDO_RETENTION_DAYS` | `90` |
 | `icons` | `GH_DEADHEAD_ICONS` | `auto` |
 | `pager` | `GH_DEADHEAD_PAGER` | `false` |
-| `stale` | `GH_DEADHEAD_STALE` | off |
+| `stale` (such as `90d`) | `GH_DEADHEAD_STALE` | off |
 
 ```yaml
 protect:

@@ -167,7 +167,15 @@ func (m *Model) listLines(width, height int) []string {
 		if b.PR != nil {
 			pr = fmt.Sprintf("#%d", b.PR.Number)
 		}
-		tail := fmt.Sprintf(" %-6s %s %4s", pr, badge(b.Level), relAge(m.cfg.Now(), b.LastCommit))
+		age := fmt.Sprintf("%4s", relAge(m.cfg.Now(), b.LastCommit))
+		if m.anyStale() {
+			if b.Stale {
+				age = yellow.Render(age + "*")
+			} else {
+				age += " "
+			}
+		}
+		tail := fmt.Sprintf(" %-6s %s %s", pr, badge(b.Level), age)
 		nameW := width - lipgloss.Width(mark) - lipgloss.Width(box) - lipgloss.Width(tail) - 2
 		label := clean(b.Name)
 		if b.Pinned {
@@ -215,6 +223,9 @@ func (m *Model) detailLines(width, height int) []string {
 		why = b.Evidence[n-1].Detail
 	}
 	out = append(out, wrap("Proof: "+clean(why), width)...)
+	if b.Stale {
+		out = append(out, styled(yellow, wrap(g.Warn+" stale: no commit for "+relAge(m.cfg.Now(), b.LastCommit)+" and not merged", width))...)
+	}
 	for _, x := range b.Blockers {
 		out = append(out, styled(red, wrap(g.Blocked+" "+clean(x), width))...)
 	}
@@ -320,6 +331,7 @@ func helpLines(height int) []string {
 		"  b (in a diff)    vs base now / vs merge-base",
 		"  d                delete the selected branches (asks first)",
 		"  p                protect the branch in .gh-deadhead.yml",
+		"  t                show only stale branches (--stale)",
 		"  m                file diff vs merge-base in your pager (pager: true)",
 		"  q                quit",
 		"",

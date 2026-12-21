@@ -1,0 +1,20 @@
+gh deadhead  base origin/main   threshold safe   sort level   1 selected
+ 1 Clearly merged (2)   2 Probably merged (2)   3 Not in main (1) 
+----------------------------------------------------------------------------------------------------
+>     wip/idea                                     24h* | * wip/idea
+                                                        | 0 ahead, 0 behind origin/main
+                                                        | Proof: pushed, no PR
+                                                        | ! stale: no commit for 24h and not merged
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+----------------------------------------------------------------------------------------------------
+showing stale branches only (t for all)

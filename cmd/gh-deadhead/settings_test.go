@@ -87,3 +87,21 @@ func TestConfigInit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListStale(t *testing.T) {
+	t.Setenv("GIT_COMMITTER_DATE", "2020-01-02T00:00:00Z")
+	e := merged(t)
+	e.Git(e.Dev, "checkout", "-q", "-b", "old/unmerged")
+	e.Write(e.Dev, "new.txt", "x\n")
+	e.Commit(e.Dev, "old work")
+	args := func(a ...string) []string { return append([]string{"list", "--no-github", "-C", e.Dev}, a...) }
+	code, out, errs := exec(args("--stale", "90d", "--stale-only", "--sort", "age")...)
+	if code != exitOK || !strings.Contains(out, "old/unmerged") || !strings.Contains(out, "stale:") || strings.Contains(out, "feat/a") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	for _, a := range [][]string{{"--stale-only"}, {"--stale", "soon"}, {"--sort", "size"}} {
+		if code, _, _ := exec(args(a...)...); code != exitUsage {
+			t.Fatalf("%v: %d", a, code)
+		}
+	}
+}
