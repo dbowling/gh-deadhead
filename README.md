@@ -30,7 +30,8 @@ gh deadhead list            # classify local branches with evidence
 gh deadhead list --json     # same, machine-readable
 ```
 
-Flags: `--base`, `--remote`, `--no-fetch`, `--confidence safe|behind-remote|risky`.
+Flags: `--base`, `--remote`, `--no-fetch`, `--no-github`, `--refresh`,
+`--confidence safe|behind-remote|risky`.
 
 Branches are compared against the remote-tracking base (for example
 `origin/main`), never local `main`. Startup fetches only the base branch
@@ -45,6 +46,22 @@ Exit codes: `0` success, `1` runtime error, `2` usage error.
 | Safe | tip is an ancestor of base; every commit is in base by patch-id (rebase merge, cherry-pick); the branch diff has the same stable patch-id as one base commit (squash merge); merging the tip into base changes nothing (`git merge-tree --write-tree`) |
 | Behind Remote | the local tip is behind the remote branch, and that remote tip is proven merged |
 | Risky | no commit proof, but every changed file's version exists in base history at that path |
+
+With GitHub access (the `gh` login), pull request data adds evidence:
+
+| Level | Pull request evidence |
+| --- | --- |
+| Safe | a merged PR's head is exactly the local tip |
+| Behind Remote | the tip is one of a merged PR's commits, but the PR head moved past it |
+| Risky | the tip was force-pushed over in a merged PR |
+
+A PR merged into another branch (a stacked PR) counts only if that work then
+reached the base; the branch takes the weaker of the two levels. Open, draft
+and closed-unmerged PRs, and commits made after a merge, are "Not in main".
+Only your local branch names (and their upstream names) are queried. Results are
+cached in `<git-common-dir>/gh-deadhead/` for 15 minutes (`--refresh` to skip).
+If GitHub is unreachable, the tool falls back to git evidence and says so. The
+default base is the repository's default branch on GitHub.
 
 Anything else is "Not in main" and is never preselected. Each changed file is
 marked `=` (same as base now), `~` (this version was in base, base changed it

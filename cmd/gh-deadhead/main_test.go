@@ -33,7 +33,7 @@ func TestListJSON(t *testing.T) {
 	e.MergeCommit("feat/login")
 
 	var out, errb bytes.Buffer
-	code := run(context.Background(), []string{"list", "--json", "-C", e.Dev}, &out, &errb)
+	code := run(context.Background(), []string{"list", "--json", "--no-github", "-C", e.Dev}, &out, &errb)
 	if code != exitOK {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dbowling/gh-deadhead/internal/github"
 	"github.com/dbowling/gh-deadhead/internal/gitx"
 )
 
@@ -191,4 +192,39 @@ func parallel(n, count int, fn func(i int)) {
 	}
 	close(idx)
 	wg.Wait()
+}
+
+// connectGitHub returns a PR source and the repository's default branch, or
+// nil with a warning when GitHub cannot be used.
+func connectGitHub(ctx context.Context, g gitx.Runner, o Options, remote string, res *Result) (*prSource, string) {
+	if o.GitHub == nil {
+		return nil, ""
+	}
+	warn := func(err error) (*prSource, string) {
+		res.Warnings = append(res.Warnings, "GitHub unavailable, using git evidence only: "+err.Error())
+		return nil, ""
+	}
+	url, err := g.String(ctx, "remote", "get-url", remote)
+	if err != nil {
+		return warn(err)
+	}
+	client, err := o.GitHub(url)
+	if err != nil {
+		return warn(err)
+	}
+	info, err := client.RepoInfo(ctx)
+	if err != nil {
+		return warn(err)
+	}
+	ttl := o.CacheTTL
+	if ttl == 0 {
+		ttl = 15 * time.Minute
+	}
+	dir := ""
+	if common, err := g.String(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+		dir = filepath.Join(common, "gh-deadhead")
+	}
+	cached := &github.Cached{Inner: client, Dir: dir, TTL: ttl, Refresh: o.Refresh,
+		Key: info.Host + "/" + info.Owner + "/" + info.Name}
+	return &prSource{client: cached, owner: info.Owner, memo: map[string]github.Result{}}, info.DefaultBranch
 }
