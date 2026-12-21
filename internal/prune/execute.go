@@ -16,6 +16,9 @@ import (
 type Report struct {
 	Deleted []Entry
 	Failed  []Skip
+
+	DeletedRemote []Entry
+	FailedRemote  []Skip
 }
 
 const stampFormat = "20060102T150405.000000Z"
@@ -54,6 +57,7 @@ func Execute(ctx context.Context, dir string, res *engine.Result, plan Plan) (Re
 		}
 		rep.Deleted = append(rep.Deleted, e)
 	}
+	executeRemote(ctx, g, res, plan, &rep, log, stamp)
 	return rep, nil
 }
 
@@ -88,7 +92,7 @@ func deleteOne(ctx context.Context, g gitx.Runner, res *engine.Result, it Item, 
 	if err != nil {
 		return none, fmt.Errorf("reading branch settings: %w", err)
 	}
-	e := Entry{Kind: "branch", Time: stamp, Name: it.Name, SHA: it.SHA,
+	e := Entry{Kind: KindBranch, Time: stamp, Name: it.Name, SHA: it.SHA,
 		Ref: TrashPrefix + stamp.Format(stampFormat) + "/" + it.Name, Config: cfg, PR: it.PR, Worktree: remove}
 	// Keep the commits alive, then record it, then delete.
 	if _, err := g.Run(ctx, "update-ref", e.Ref, it.SHA, ""); err != nil {

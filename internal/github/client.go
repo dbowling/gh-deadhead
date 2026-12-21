@@ -21,6 +21,7 @@ type GraphQL interface {
 // Real talks to GitHub through GraphQL, batching branch names with aliases.
 type Real struct {
 	gql     GraphQL
+	rest    REST
 	info    RepoInfo
 	infoErr error
 	once    sync.Once
@@ -44,12 +45,16 @@ func NewFromRemoteURL(remoteURL string) (*Real, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(gql, repo.Host, repo.Owner, repo.Name), nil
+	rest, err := api.NewRESTClient(api.ClientOptions{Host: repo.Host, Timeout: 30 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	return New(gql, rest, repo.Host, repo.Owner, repo.Name), nil
 }
 
-// New wraps any GraphQL implementation.
-func New(gql GraphQL, host, owner, name string) *Real {
-	return &Real{gql: gql, host: host, owner: owner, name: name, ChunkSize: 10, Parallel: 4}
+// New wraps any GraphQL and REST implementations.
+func New(gql GraphQL, rest REST, host, owner, name string) *Real {
+	return &Real{gql: gql, rest: rest, host: host, owner: owner, name: name, ChunkSize: 10, Parallel: 4}
 }
 
 const repoQuery = `query($owner: String!, $name: String!) {

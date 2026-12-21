@@ -21,7 +21,11 @@ type work struct {
 	wtErr    error
 	authors  []string
 	gitLevel Level
-	verdict  prVerdict
+	// remoteAhead means the remote tip contains the local tip.
+	remoteAhead    bool
+	remoteGitLevel Level
+	remoteVerdict  prVerdict
+	verdict        prVerdict
 }
 
 // Analyze classifies every local branch. It never modifies the repository
@@ -159,14 +163,12 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 					}
 				}
 			}
-			// A remote tip ahead of ours that we already have locally.
-			if rt := b.RemoteTip; rt != "" && rt != r.sha && b.RemoteExists != nil && *b.RemoteExists {
-				if code, _, _ := g.Status(ctx, "cat-file", "-e", rt+"^{commit}"); code == 0 {
-					if code, _, _ := g.Status(ctx, "merge-base", "--is-ancestor", r.sha, rt); code == 0 {
-						anc, _, _ := g.Status(ctx, "merge-base", "--is-ancestor", rt, baseRef)
-						w.remote = prepare(ctx, g, baseRef, rt, anc == 0)
-					}
-				}
+		}
+		// A remote tip that differs from ours and that we already have.
+		if rt := b.RemoteTip; rt != "" && rt != r.sha && b.RemoteExists != nil && *b.RemoteExists {
+			if code, _, _ := g.Status(ctx, "cat-file", "-e", rt+"^{commit}"); code == 0 {
+				w.remote = prepare(ctx, g, baseRef, rt, isAncestor(ctx, g, rt, baseRef))
+				w.remoteAhead = isAncestor(ctx, g, r.sha, rt)
 			}
 		}
 		if out, err := g.String(ctx, "rev-list", "--count", r.sha, "--not", "--remotes"); err == nil {
@@ -208,8 +210,10 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		if w.local.ancestor {
 			ev = []Evidence{ancestorEvidence(w.reflog, sh.baseName)}
 		}
-		if maxLevel(ev) < LevelSafe && w.remote != nil {
-			if rev, _ := sh.evaluate(ctx, w.remote); maxLevel(rev) == LevelSafe {
+		if w.remote != nil {
+			rev, _ := sh.evaluate(ctx, w.remote)
+			w.remoteGitLevel = maxLevel(rev)
+			if maxLevel(ev) < LevelSafe && w.remoteAhead && w.remoteGitLevel == LevelSafe {
 				ev = append(ev, Evidence{Kind: "behind-remote", Level: LevelBehindRemote,
 					Detail: fmt.Sprintf("tip is behind %s/%s (%s), which is in %s: %s",
 						res.Remote, b.RemoteBranch, short(w.remote.sha), sh.baseName, rev[0].Detail)})
@@ -220,6 +224,9 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		if src != nil && b.Name != base {
 			prs, more := src.forNames(b.Name, b.RemoteBranch)
 			w.verdict = judgePR(ctx, g, prs, b.Tip, base)
+			if w.remote != nil {
+				w.remoteVerdict = judgePR(ctx, g, prs, w.remote.sha, base)
+			}
 			b.PRs = prRefs(prs, w.verdict.pr, w.verdict.match)
 			for k := range b.PRs {
 				if b.PRs[k].Selected {
@@ -244,8 +251,14 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 		if err := decide(ctx, w, stack, sh.baseName); err != nil {
 			res.Warnings = append(res.Warnings, "could not follow stacked PR for "+w.b.Name+": "+err.Error())
 		}
+		if err := decideRemote(ctx, w, stack); err != nil {
+			res.Warnings = append(res.Warnings, "could not follow stacked PR for "+w.b.Name+": "+err.Error())
+		}
 	}
 
+	if src != nil {
+		res.GitHub = src.client
+	}
 	for _, w := range ws {
 		finish(w, res, o, base, stashes, email)
 		res.Branches = append(res.Branches, w.b)
@@ -318,19 +331,7 @@ func notInMainReason(b *Branch, baseName string, havePR bool) string {
 // decide combines git and PR evidence into the branch's level and group.
 func decide(ctx context.Context, w *work, stack *stackResolver, baseName string) error {
 	b, v := w.b, w.verdict
-	var err error
-	prLevel := v.level
-	stackNote := ""
-	if v.stacked && w.gitLevel < prLevel {
-		var parent Level
-		parent, err = stack.reached(ctx, v.pr.MergeCommit, v.pr.BaseRef, 1)
-		if parent < prLevel {
-			prLevel = parent
-		}
-		if parent == LevelNone {
-			stackNote = fmt.Sprintf("PR #%d merged into %s, which is not in %s yet", v.pr.Number, v.pr.BaseRef, baseName)
-		}
-	}
+	lvl, prLevel, stackNote, err := combine(ctx, w.gitLevel, v, stack, baseName)
 	if v.evidence != nil && prLevel > LevelNone {
 		e := *v.evidence
 		e.Level = prLevel
@@ -339,9 +340,7 @@ func decide(ctx context.Context, w *work, stack *stackResolver, baseName string)
 		}
 		b.Evidence = append(b.Evidence, e)
 	}
-	lvl := max(w.gitLevel, prLevel)
 	if v.vetoRisky && lvl < LevelSafe {
-		lvl = LevelNone
 		b.Evidence = []Evidence{}
 	}
 	if lvl == LevelSafe && v.pr != nil && v.pr.State == "OPEN" {
@@ -366,6 +365,45 @@ func decide(ctx context.Context, w *work, stack *stackResolver, baseName string)
 	}
 	// Strongest evidence last: it is the one shown in lists.
 	sort.SliceStable(b.Evidence, func(i, j int) bool { return b.Evidence[i].Level < b.Evidence[j].Level })
+	return err
+}
+
+// combine merges a git proof level with a PR verdict. stackNote explains a
+// stacked PR whose parent is not in base.
+func combine(ctx context.Context, gitLevel Level, v prVerdict, stack *stackResolver, baseName string) (lvl, prLevel Level, stackNote string, err error) {
+	prLevel = v.level
+	if v.stacked && gitLevel < prLevel {
+		var parent Level
+		parent, err = stack.reached(ctx, v.pr.MergeCommit, v.pr.BaseRef, 1)
+		if parent < prLevel {
+			prLevel = parent
+		}
+		if parent == LevelNone {
+			stackNote = fmt.Sprintf("PR #%d merged into %s, which is not in %s yet", v.pr.Number, v.pr.BaseRef, baseName)
+		}
+	}
+	lvl = max(gitLevel, prLevel)
+	if v.vetoRisky && lvl < LevelSafe {
+		lvl = LevelNone
+	}
+	return lvl, prLevel, stackNote, err
+}
+
+// decideRemote rates the remote branch's own tip, which is what a remote
+// deletion would discard.
+func decideRemote(ctx context.Context, w *work, stack *stackResolver) error {
+	b := w.b
+	switch {
+	case b.RemoteExists == nil || !*b.RemoteExists:
+		return nil
+	case b.RemoteTip == b.Tip:
+		b.RemoteLevel = b.Level
+		return nil
+	case w.remote == nil:
+		return nil // not available locally, so it cannot be judged
+	}
+	var err error
+	b.RemoteLevel, _, _, err = combine(ctx, w.remoteGitLevel, w.remoteVerdict, stack, "")
 	return err
 }
 

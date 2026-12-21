@@ -34,7 +34,7 @@ gh deadhead list            # classify local branches with evidence
 gh deadhead list --json     # same, machine-readable
 ```
 
-Flags: `--base`, `--remote`, `--no-fetch`, `--no-github`, `--refresh`,
+Flags: `--base`, `--remote-name`, `--no-fetch`, `--no-github`, `--refresh`,
 `--confidence safe|behind-remote|risky`.
 
 Branches are compared against the remote-tracking base (for example
@@ -102,9 +102,9 @@ removes them.
 
 ## Deleting and undo
 
-`gh deadhead prune` takes `--confidence`, `--dry-run`, `--yes`, `--remote-name`,
-`--base`, `--no-fetch`, `--no-github` and `--refresh`. Remote branches are never
-deleted yet. Branches that are "Not in main" or blocked are never deleted.
+`gh deadhead prune` takes `--confidence`, `--dry-run`, `--yes`, `--remote`,
+`--remote-name`, `--base`, `--no-fetch`, `--no-github` and `--refresh`. Branches
+that are "Not in main" or blocked are never deleted.
 
 Just before deleting, each branch is checked again: it must still be at the
 analyzed commit, not be checked out (except in the clean, unlocked linked
@@ -122,6 +122,23 @@ gh deadhead undo              # list, newest first
 gh deadhead undo feat/login   # restore a branch and its upstream settings
 gh deadhead undo --purge      # drop entries older than 90 days (--days N)
 ```
+
+### Remote branches
+
+Deleting remote branches is opt-in for each batch: `prune --remote`, or `r` on
+the TUI confirmation screen, and it is confirmed separately (`--yes` answers
+both). A remote branch is only deleted after its local branch was, and only when:
+
+- the remote tip itself meets the confidence threshold,
+- no open PR uses it as its head or base (deleting a base closes stacked PRs),
+- no ruleset or branch protection forbids deleting it (if that cannot be
+  determined, it is kept), and it is not the default branch,
+- the remote pushes to the same URL it fetches from.
+
+The delete is `git push --force-with-lease=refs/heads/<name>:<sha> <remote>
+:refs/heads/<name>`, so a newer push makes the server refuse it. It runs your
+`pre-push` hook. `gh deadhead undo --remote <name>` pushes a deleted remote branch
+back, only if no branch of that name exists by then.
 
 Undo does not recreate removed worktrees; it prints the command to do so.
 

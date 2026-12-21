@@ -19,13 +19,14 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		asJSON  = fs.Bool("json", false, "print JSON")
 		base    = fs.String("base", "", "base branch (default: remote HEAD, then main)")
-		remote  = fs.String("remote", "", "remote name (default: origin)")
+		remote  = fs.String("remote-name", "", "git remote (default: origin)")
 		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
 		conf    = fs.String("confidence", "safe", "threshold: safe, behind-remote or risky")
 		dir     = fs.String("C", "", "run as if started in `dir`")
 		noGH    = fs.Bool("no-github", false, "use git evidence only")
 		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 	)
+	fs.StringVar(remote, "remote", "", "deprecated alias of --remote-name")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK

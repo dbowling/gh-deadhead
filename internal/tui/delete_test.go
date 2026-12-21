@@ -21,11 +21,16 @@ func deleting(t *testing.T, calls *[]prune.Plan) *Model {
 	m := New(context.Background(), Config{
 		Glyphs: asciiGlyphs, Now: func() time.Time { return now },
 		Load: func(context.Context, func([]engine.Branch)) (*engine.Result, error) { return sample(), nil },
-		Plan: func(_ context.Context, _ *engine.Result, names []string) prune.Plan {
-			return prune.Plan{
+		Plan: func(_ context.Context, _ *engine.Result, names []string, remote bool, _ engine.Level) prune.Plan {
+			p := prune.Plan{
 				Items:   []prune.Item{{Name: names[0], Level: engine.LevelSafe, Proof: "squash-merged in PR #98", Worktree: "/tmp/wt", Ignored: 2}},
 				Skipped: []prune.Skip{{Name: "fix/dirty-tree", Reason: "dirty worktree"}},
 			}
+			if remote {
+				p.Remotes = "origin"
+				p.Remote = []prune.RemoteItem{{Local: names[0], Branch: names[0], SHA: "0123456789abcdef", Level: engine.LevelSafe}}
+			}
+			return p
 		},
 		Delete: func(_ context.Context, _ *engine.Result, p prune.Plan) (prune.Report, error) {
 			*calls = append(*calls, p)
@@ -100,5 +105,41 @@ func TestDeleteWithNothingSelected(t *testing.T) {
 	m := h.finish()
 	if m.screen != screenBrowse {
 		t.Fatal(m.screen)
+	}
+}
+
+func TestRemoteNeedsOptInAndItsOwnConfirmation(t *testing.T) {
+	var calls []prune.Plan
+	m := deleting(t, &calls)
+	m.Update(key(m, "d")())
+	cmd := key(m, "r")
+	if key(m, "y") != nil {
+		t.Fatal("confirmed while the plan was still loading")
+	}
+	m.Update(cmd())
+	if key(m, "y") != nil || m.screen != screenConfirmRemote {
+		t.Fatal("remote deletion needs a second confirmation")
+	}
+	golden.RequireEqual(t, screen(m))
+	key(m, "n")
+	if m.screen != screenConfirm || len(calls) != 0 {
+		t.Fatal("n should go back without deleting")
+	}
+	key(m, "y")
+	m.Update(key(m, "y")())
+	if len(calls) != 1 || len(calls[0].Remote) != 1 {
+		t.Fatalf("%+v", calls)
+	}
+}
+
+func TestRemoteOptInResetsPerBatch(t *testing.T) {
+	var calls []prune.Plan
+	m := deleting(t, &calls)
+	m.Update(key(m, "d")())
+	m.Update(key(m, "r")())
+	key(m, "n")
+	m.Update(key(m, "d")())
+	if m.withRemote || len(m.plan.Remote) != 0 {
+		t.Fatal("remote opt-in leaked into the next batch")
 	}
 }

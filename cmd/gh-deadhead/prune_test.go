@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbowling/gh-deadhead/internal/github"
 	"github.com/dbowling/gh-deadhead/internal/gittest"
 )
 
@@ -82,9 +83,62 @@ func TestPruneYesAndUndo(t *testing.T) {
 }
 
 func TestPruneUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"prune", "--remote"}, {"prune", "--confidence", "x"}, {"prune", "extra"}, {"undo", "--purge", "name"}} {
+	for _, args := range [][]string{{"prune", "--confidence", "x"}, {"prune", "extra"}, {"undo", "--purge", "name"}} {
 		if code, _, _ := exec(args...); code != exitUsage {
 			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
+
+func fakeGitHub(t *testing.T) {
+	t.Helper()
+	old := newGitHub
+	newGitHub = func(string) (github.Client, error) {
+		return &github.Fake{Info: github.RepoInfo{Owner: "me", Name: "proj", DefaultBranch: "main"}}, nil
+	}
+	t.Cleanup(func() { newGitHub = old })
+}
+
+func onOrigin(e *gittest.Env) bool {
+	_, err := e.TryGit(e.Origin, "show-ref", "--verify", "--quiet", "refs/heads/feat/a")
+	return err == nil
+}
+
+func TestPruneRemoteHasItsOwnQuestion(t *testing.T) {
+	fakeGitHub(t)
+	e := merged(t)
+	fakeTTY(t, true, "y\nn\n")
+	code, out, errs := exec("prune", "--remote", "-C", e.Dev)
+	if code != exitOK || hasBranch(e) || !onOrigin(e) || !strings.Contains(out, "keeping the remote") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+}
+
+func TestPruneRemoteAndRestore(t *testing.T) {
+	fakeGitHub(t)
+	e := merged(t)
+	code, out, errs := exec("prune", "--remote", "--yes", "-C", e.Dev)
+	if code != exitOK || onOrigin(e) {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	if code, out, errs := exec("undo", "--remote", "-C", e.Dev, "feat/a"); code != exitOK || !onOrigin(e) {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+}
+
+func TestPruneRemoteWithoutGitHubKeepsIt(t *testing.T) {
+	e := merged(t)
+	code, out, _ := exec("prune", "--remote", "--yes", "--no-github", "-C", e.Dev)
+	if code != exitOK || hasBranch(e) || !onOrigin(e) || !strings.Contains(out, "GitHub is unavailable") {
+		t.Fatalf("%d %s", code, out)
+	}
+}
+
+func TestRemoteNameFlagAndAlias(t *testing.T) {
+	e := merged(t)
+	for _, flag := range []string{"--remote-name", "--remote"} {
+		if code, _, errs := exec("list", "--no-github", "-C", e.Dev, flag, "origin"); code != exitOK {
+			t.Fatalf("%s: %d %s", flag, code, errs)
 		}
 	}
 }

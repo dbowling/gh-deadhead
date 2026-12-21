@@ -99,7 +99,7 @@ func TestPullRequestsParsesAndBatches(t *testing.T) {
 	f := newFakeServer(t)
 	f.prs["feat/login"] = []map[string]interface{}{mergedPRNode()}
 	f.more["bots/update"] = true
-	c := New(httpGQL{f.srv.URL}, "github.com", "me", "proj")
+	c := New(httpGQL{f.srv.URL}, nil, "github.com", "me", "proj")
 	c.ChunkSize = 2
 
 	got, err := c.PullRequests(context.Background(), []string{"feat/login", "bots/update", "feat/login", "none", ""})
@@ -133,7 +133,7 @@ func TestBranchNamesAreVariablesNotQueryText(t *testing.T) {
 
 func TestForkQueriesParentAndRepoInfo(t *testing.T) {
 	f := newFakeServer(t)
-	c := New(httpGQL{f.srv.URL}, "github.com", "me", "proj")
+	c := New(httpGQL{f.srv.URL}, nil, "github.com", "me", "proj")
 	info, err := c.RepoInfo(context.Background())
 	if err != nil || info.DefaultBranch != "trunk" || info.ParentOwner != "upstream" {
 		t.Fatalf("%+v %v", info, err)
@@ -150,7 +150,7 @@ func TestCacheTTLAndRefresh(t *testing.T) {
 	f := newFakeServer(t)
 	f.prs["a"] = []map[string]interface{}{mergedPRNode()}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &Cached{Inner: New(httpGQL{f.srv.URL}, "github.com", "me", "proj"), Dir: t.TempDir() + "/x",
+	c := &Cached{Inner: New(httpGQL{f.srv.URL}, nil, "github.com", "me", "proj"), Dir: t.TempDir() + "/x",
 		Key: "github.com/me/proj", TTL: time.Minute, Now: func() time.Time { return now }}
 	fetch := func(want int32, names ...string) {
 		t.Helper()
@@ -175,7 +175,7 @@ func TestErrorsPropagate(t *testing.T) {
 		_, _ = w.Write([]byte(`{"errors":[{"message":"nope"}]}`))
 	}))
 	defer srv.Close()
-	c := New(httpGQL{srv.URL}, "github.com", "me", "proj")
+	c := New(httpGQL{srv.URL}, nil, "github.com", "me", "proj")
 	if _, err := c.PullRequests(context.Background(), []string{"a"}); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Fatalf("err %v", err)
 	}

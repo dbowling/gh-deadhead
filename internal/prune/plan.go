@@ -32,6 +32,10 @@ type Skip struct{ Name, Reason string }
 type Plan struct {
 	Items   []Item
 	Skipped []Skip
+	// Remote deletions are opt-in; AddRemote fills these.
+	Remotes       string // the git remote's name
+	Remote        []RemoteItem
+	RemoteSkipped []Skip
 }
 
 // Worktrees lists the worktrees the plan removes.

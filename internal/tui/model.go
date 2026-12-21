@@ -23,7 +23,8 @@ type Config struct {
 	// Diff returns the raw diff of a file, against the base now or the merge-base.
 	Diff func(ctx context.Context, b *engine.Branch, f engine.File, vsBase bool) (string, error)
 	// Plan and Delete remove branches; both nil means read-only.
-	Plan      func(ctx context.Context, res *engine.Result, names []string) prune.Plan
+	// remote adds remote-branch deletions that meet the threshold to the plan.
+	Plan      func(ctx context.Context, res *engine.Result, names []string, remote bool, threshold engine.Level) prune.Plan
 	Delete    func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error)
 	Open      func(url string) error
 	Glyphs    Glyphs
@@ -78,6 +79,8 @@ type Model struct {
 
 	screen screenKind
 	plan   prune.Plan
+	// withRemote is this batch's opt-in to delete remote branches.
+	withRemote bool
 }
 
 type listMsg []engine.Branch
@@ -210,7 +213,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.diff.GotoTop()
 		}
 	case planMsg:
-		if m.screen == screenBrowse && m.res != nil {
+		if (m.screen == screenBrowse || m.screen == screenConfirm) && m.res != nil {
 			m.showPlan(prune.Plan(msg))
 		}
 	case reportMsg:
