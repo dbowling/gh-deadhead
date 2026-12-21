@@ -12,15 +12,14 @@ import (
 
 // work is the per-branch scratch state between passes.
 type work struct {
-	ref      refInfo
-	b        *Branch
-	local    *subject
-	remote   *subject // the remote tip, when it is ahead of local and present locally
-	reflog   []string
-	wtDirty  int
-	wtErr    error
-	authors  []string
-	remoteOK bool
+	ref     refInfo
+	b       *Branch
+	local   *subject
+	remote  *subject // the remote tip, when it is ahead of local and present locally
+	reflog  []string
+	wtDirty int
+	wtErr   error
+	authors []string
 }
 
 // Analyze classifies every local branch. It never modifies the repository
