@@ -83,6 +83,11 @@ func deleteOne(ctx context.Context, g gitx.Runner, res *engine.Result, it Item, 
 	if head, err := g.String(ctx, "symbolic-ref", "--quiet", "HEAD"); err == nil && head == ref {
 		return none, fmt.Errorf("current branch")
 	}
+	if res.TowerPins {
+		if v, err := g.String(ctx, "config", "--type=bool", "branch."+it.Name+".gtpinned"); err == nil && v == "true" {
+			return none, fmt.Errorf("pinned in Git Tower")
+		}
+	}
 	remove, err := checkWorktree(ctx, g, it, top)
 	if err != nil {
 		return none, err

@@ -108,6 +108,8 @@ type Branch struct {
 	LastCommit  time.Time  `json:"last_commit"`
 	Subject     string     `json:"subject"`
 	Current     bool       `json:"current,omitempty"`
+	Pinned      bool       `json:"pinned,omitempty"`    // Git Tower pin
+	Protected   string     `json:"protected,omitempty"` // why it may not be deleted
 	Worktree    *Worktree  `json:"worktree,omitempty"`
 	Blockers    []string   `json:"blockers"`
 	Warnings    []string   `json:"warnings"`
@@ -131,6 +133,14 @@ type Result struct {
 	Branches      []*Branch `json:"branches"`
 	// GitHub is the client used for PR data; nil when unavailable.
 	GitHub github.Client `json:"-"`
+	// TowerPins says pinned branches are protected.
+	TowerPins bool `json:"-"`
+}
+
+// Protection is one protect rule.
+type Protection struct {
+	Match  func(branch string) bool
+	Reason string
 }
 
 // Options configure Analyze.
@@ -148,4 +158,9 @@ type Options struct {
 	// OnList, when set, receives the branch names, tips and ages as soon as
 	// they are known, before the slower proofs run. The values are copies.
 	OnList func([]Branch)
+	// Protect lists branches that must not be deleted, matched against both the
+	// local and the remote branch name.
+	Protect []Protection
+	// IgnoreTowerPins stops treating Git Tower pins as protection.
+	IgnoreTowerPins bool
 }

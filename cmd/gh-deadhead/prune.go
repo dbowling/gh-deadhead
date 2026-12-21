@@ -28,17 +28,18 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fs := flag.NewFlagSet("prune", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
-		conf    = fs.String("confidence", "safe", "delete branches at or above: safe, behind-remote or risky")
+		_       = fs.String("confidence", "safe", "delete branches at or above: safe, behind-remote or risky")
 		dryRun  = fs.Bool("dry-run", false, "print what would be deleted and change nothing")
 		yes     = fs.Bool("yes", false, "do not ask for confirmation")
 		remotes = fs.Bool("remote", false, "also delete the remote branches (asked about separately)")
-		base    = fs.String("base", "", "base branch (default: the GitHub default branch)")
-		remote  = fs.String("remote-name", "", "git remote (default: origin)")
-		noFetch = fs.Bool("no-fetch", false, "do not fetch the base branch first")
+		_       = fs.String("base", "", "base branch (default: the GitHub default branch)")
+		_       = fs.String("remote-name", "", "git remote (default: origin)")
+		_       = fs.Bool("no-fetch", false, "do not fetch the base branch first")
 		noGH    = fs.Bool("no-github", false, "use git evidence only")
 		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 		dir     = fs.String("C", "", "run as if started in `dir`")
 	)
+	fs.Var(&stringList{}, "protect", "never delete branches matching `glob` (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
@@ -49,12 +50,18 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		_, _ = fmt.Fprintf(stderr, "unexpected argument %q\n", fs.Arg(0))
 		return exitUsage
 	}
-	lvl, err := engine.ParseLevel(*conf)
+	s, err := resolveSettings(ctx, fs, *dir)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
-	opts := engine.Options{Dir: *dir, Base: *base, Remote: *remote, NoFetch: *noFetch, Threshold: lvl, Refresh: *refresh}
+	opts, err := engineOptions(s, *dir)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	lvl := opts.Threshold
+	opts.Refresh = *refresh
 	if !*noGH {
 		opts.GitHub = newGitHub
 	}
@@ -190,6 +197,15 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return exitUsage
 	}
+	// Only purging reads the config: a broken file must not block a restore.
+	if *purge && !flagGiven(fs, "days") {
+		s, err := resolveSettings(ctx, fs, *dir)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return exitUsage
+		}
+		*days = s.UndoRetentionDays
+	}
 	if fs.NArg() > 1 || (*purge && fs.NArg() > 0) || *days < 0 {
 		_, _ = fmt.Fprintln(stderr, "usage: gh deadhead undo [--remote] [<branch>|<number>] | undo --purge [--days N]")
 		return exitUsage
@@ -242,4 +258,10 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "its worktree was not recreated; run: git worktree add %q %q\n", e.Worktree, e.Name)
 	}
 	return exitOK
+}
+
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == name })
+	return given
 }
