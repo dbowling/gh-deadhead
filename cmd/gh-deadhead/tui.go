@@ -14,6 +14,7 @@ import (
 
 	"github.com/dbowling/gh-deadhead/internal/engine"
 	"github.com/dbowling/gh-deadhead/internal/github"
+	"github.com/dbowling/gh-deadhead/internal/prune"
 	"github.com/dbowling/gh-deadhead/internal/tui"
 )
 
@@ -63,6 +64,12 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	b := browser.New("", io.Discard, io.Discard)
 	model := tui.New(ctx, tui.Config{
 		Glyphs: glyphs, Threshold: lvl, Open: b.Browse,
+		Plan: func(ctx context.Context, res *engine.Result, names []string) prune.Plan {
+			return prune.Build(ctx, *dir, res, names)
+		},
+		Delete: func(ctx context.Context, res *engine.Result, p prune.Plan) (prune.Report, error) {
+			return prune.Execute(ctx, *dir, res, p)
+		},
 		Diff: tui.GitDiff(*dir, func() string { s, _ := baseRef.Load().(string); return s }),
 		Load: func(ctx context.Context, onList func([]engine.Branch)) (*engine.Result, error) {
 			o := opts

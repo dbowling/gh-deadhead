@@ -41,6 +41,8 @@ func (m *Model) render() string {
 		lines = []string{"error: " + clean(m.loadErr.Error()), "", "q to quit"}
 	case m.res == nil:
 		lines = m.loadingLines()
+	case m.screen != screenBrowse:
+		lines = m.screenLines()
 	case m.focus == focusDiff:
 		lines = m.diffLines()
 	default:
@@ -272,7 +274,7 @@ func (m *Model) footer() string {
 	case m.focus == focusFiles:
 		return "up/down file   enter diff   esc back   ? help   q quit"
 	}
-	s := "space select  a all  c confidence  s sort  / filter  o open PR  enter files  tab next  ? help  q quit"
+	s := "space select  a all  d delete  c confidence  s sort  / filter  o open PR  enter files  tab next  ? help  q quit"
 	if m.filter != "" {
 		s = "[filter: " + clean(m.filter) + "] " + s
 	}
@@ -308,7 +310,7 @@ func helpLines(height int) []string {
 		"  o                open the pull request",
 		"  enter            files, then a file's diff",
 		"  b (in a diff)    vs base now / vs merge-base",
-		"  d                delete selected (not yet available)",
+		"  d                delete the selected branches (asks first)",
 		"  p                protect (not yet available)",
 		"  q                quit",
 		"",
