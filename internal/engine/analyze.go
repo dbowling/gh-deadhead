@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dbowling/gh-deadhead/internal/gitx"
 	"github.com/dbowling/gh-deadhead/internal/version"
@@ -269,6 +270,7 @@ func Analyze(ctx context.Context, o Options) (*Result, error) {
 	for _, w := range ws {
 		w.b.Pinned = pins[w.b.Name]
 		finish(w, res, o, base, stashes, email)
+		w.b.Stale = o.Stale > 0 && w.b.Group == GroupNotInMain && w.b.Name != base && time.Since(w.b.LastCommit) > o.Stale
 		res.Branches = append(res.Branches, w.b)
 	}
 	sort.SliceStable(res.Branches, func(i, j int) bool {

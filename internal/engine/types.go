@@ -108,16 +108,19 @@ type Branch struct {
 	LastCommit  time.Time  `json:"last_commit"`
 	Subject     string     `json:"subject"`
 	Current     bool       `json:"current,omitempty"`
-	Pinned      bool       `json:"pinned,omitempty"`    // Git Tower pin
-	Protected   string     `json:"protected,omitempty"` // why it may not be deleted
-	Worktree    *Worktree  `json:"worktree,omitempty"`
-	Blockers    []string   `json:"blockers"`
-	Warnings    []string   `json:"warnings"`
-	Files       []File     `json:"files"`
-	PR          *PRRef     `json:"pr,omitempty"` // the PR used for evidence
-	PRs         []PRRef    `json:"prs"`          // every PR sharing the name
-	Selectable  bool       `json:"selectable"`
-	Preselected bool       `json:"preselected"`
+	Pinned      bool       `json:"pinned,omitempty"` // Git Tower pin
+	// Stale marks an unmerged branch untouched for longer than Options.Stale.
+	// It is information only: stale branches are never preselected or pruned.
+	Stale       bool      `json:"stale,omitempty"`
+	Protected   string    `json:"protected,omitempty"` // why it may not be deleted
+	Worktree    *Worktree `json:"worktree,omitempty"`
+	Blockers    []string  `json:"blockers"`
+	Warnings    []string  `json:"warnings"`
+	Files       []File    `json:"files"`
+	PR          *PRRef    `json:"pr,omitempty"` // the PR used for evidence
+	PRs         []PRRef   `json:"prs"`          // every PR sharing the name
+	Selectable  bool      `json:"selectable"`
+	Preselected bool      `json:"preselected"`
 }
 
 // Result is the full analysis.
@@ -163,4 +166,6 @@ type Options struct {
 	Protect []Protection
 	// IgnoreTowerPins stops treating Git Tower pins as protection.
 	IgnoreTowerPins bool
+	// Stale is the age at which an unmerged branch counts as stale; 0 is off.
+	Stale time.Duration
 }

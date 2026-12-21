@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -26,11 +28,18 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		refresh = fs.Bool("refresh", false, "ignore cached pull request data")
 	)
 	fs.String("remote", "", "deprecated alias of --remote-name")
+	fs.String("stale", "", "mark unmerged branches untouched this long, such as 90d")
+	staleOnly := fs.Bool("stale-only", false, "show only stale branches (needs --stale or the stale setting)")
+	order := fs.String("sort", "level", "order within a group: level, age (oldest first) or name")
 	fs.Var(&stringList{}, "protect", "never delete branches matching `glob` (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
 		}
+		return exitUsage
+	}
+	if *order != "level" && *order != "age" && *order != "name" {
+		_, _ = fmt.Fprintln(stderr, "--sort must be level, age or name")
 		return exitUsage
 	}
 	s, err := resolveSettings(ctx, fs, *dir)
@@ -41,6 +50,10 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := engineOptions(s, *dir)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if *staleOnly && opts.Stale == 0 {
+		_, _ = fmt.Fprintln(stderr, "--stale-only needs --stale or the stale setting")
 		return exitUsage
 	}
 	opts.Refresh = *refresh
@@ -55,6 +68,10 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	for _, w := range res.Warnings {
 		_, _ = fmt.Fprintln(stderr, "warning:", w)
 	}
+	if *staleOnly {
+		res.Branches = slices.DeleteFunc(res.Branches, func(b *engine.Branch) bool { return !b.Stale })
+	}
+	sortBranches(res.Branches, *order)
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -90,6 +107,9 @@ func printList(w io.Writer, res *engine.Result) {
 			if len(b.Evidence) > 0 {
 				why = b.Evidence[len(b.Evidence)-1].Detail
 			}
+			if b.Stale {
+				why = "stale: " + why
+			}
 			pr := ""
 			if b.PR != nil {
 				pr = fmt.Sprintf("#%d", b.PR.Number)
@@ -102,6 +122,16 @@ func printList(w io.Writer, res *engine.Result) {
 				_, _ = fmt.Fprintf(w, "      warning: %s\n", x)
 			}
 		}
+	}
+}
+
+// sortBranches reorders the list; level is the order the engine returns.
+func sortBranches(list []*engine.Branch, by string) {
+	switch by {
+	case "name":
+		sort.SliceStable(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	case "age":
+		sort.SliceStable(list, func(i, j int) bool { return list[i].LastCommit.Before(list[j].LastCommit) })
 	}
 }
 

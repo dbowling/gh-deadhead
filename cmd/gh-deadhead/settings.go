@@ -40,6 +40,8 @@ func resolveSettings(ctx context.Context, fs *flag.FlagSet, dir string) (config.
 			}
 		case "confidence":
 			s.Confidence = v
+		case "stale":
+			s.Stale = v
 		case "icons":
 			s.Icons = v
 		case "no-fetch":
@@ -59,7 +61,11 @@ func engineOptions(s config.Settings, dir string) (engine.Options, error) {
 	if err != nil {
 		return engine.Options{}, err
 	}
-	o := engine.Options{Dir: dir, Base: s.Base, Remote: s.Remote, NoFetch: !s.Fetch,
+	stale, err := engine.ParseStale(s.Stale)
+	if err != nil {
+		return engine.Options{}, err
+	}
+	o := engine.Options{Stale: stale, Dir: dir, Base: s.Base, Remote: s.Remote, NoFetch: !s.Fetch,
 		Threshold: lvl, IgnoreTowerPins: !s.RespectTowerPins}
 	for _, p := range s.Protect {
 		re, err := config.Glob(p.Pattern)
