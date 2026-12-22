@@ -87,7 +87,7 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitUsage
 	}
 	fail := func(err error) int {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	s, err := resolveSettings(ctx, fs, *dir)
@@ -154,7 +154,7 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if len(list) > 0 {
 		if annotated, err := annotate(ctx, list); err != nil {
-			_, _ = fmt.Fprintln(stderr, "warning: branch flags unavailable:", err)
+			_, _ = fmt.Fprintln(stderr, paint(stderr).yellow("warning:"), "branch flags unavailable:", err)
 		} else {
 			list = annotated
 			for i := range chosen {
@@ -165,10 +165,10 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	switch sub {
 	case "show":
-		x := chosen[0]
+		c, x := paint(stdout), chosen[0]
 		printStash(stdout, x)
 		for _, file := range x.Files {
-			_, _ = fmt.Fprintf(stdout, "  %-9s %s %s\n", file.Part, file.Status, printable(file.Path))
+			_, _ = fmt.Fprintf(stdout, "  %s %s %s\n", c.dim(fmt.Sprintf("%-9s", file.Part)), c.yellow(file.Status), printable(file.Path))
 		}
 		if *showDiff {
 			for _, file := range x.Files {
@@ -176,9 +176,23 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 				if err != nil {
 					return fail(err)
 				}
-				_, _ = fmt.Fprintf(stdout, "\n=== %s: %s\n", file.Part, printable(file.Path))
+				_, _ = fmt.Fprintf(stdout, "\n%s\n", c.bold("=== "+file.Part+": "+printable(file.Path)))
+				inHunk := false
 				for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-					_, _ = fmt.Fprintln(stdout, printable(strings.ReplaceAll(line, "\t", "    ")))
+					line = printable(strings.ReplaceAll(line, "\t", "    "))
+					switch {
+					case strings.HasPrefix(line, "diff --git"):
+						inHunk, line = false, c.bold(line)
+					case strings.HasPrefix(line, "@@"):
+						inHunk, line = true, c.cyan(line)
+					case !inHunk:
+						line = c.bold(line)
+					case strings.HasPrefix(line, "+"):
+						line = c.green(line)
+					case strings.HasPrefix(line, "-"):
+						line = c.red(line)
+					}
+					_, _ = fmt.Fprintln(stdout, line)
 				}
 			}
 		}
@@ -199,7 +213,7 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	for _, x := range list {
 		if *group && x.Branch != last {
 			last = x.Branch
-			_, _ = fmt.Fprintf(stdout, "%s\n", tui.BranchLabel(x))
+			_, _ = fmt.Fprintf(stdout, "%s\n", paint(stdout).bold(printable(tui.BranchLabel(x))))
 		}
 		printStash(stdout, x)
 	}
@@ -210,10 +224,11 @@ func runStash(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 }
 
 func printStash(w io.Writer, x stash.Stash) {
-	_, _ = fmt.Fprintf(w, "%3d  %s  %s  %s  %d file(s)  %s\n", x.Index, shortSHA(x.SHA),
-		x.Time.Local().Format("2006-01-02"), printable(tui.BranchLabel(x)), x.FileCount, printable(x.Subject))
+	c := paint(w)
+	_, _ = fmt.Fprintf(w, "%3d  %s  %s  %s  %d file(s)  %s\n", x.Index, c.yellow(shortSHA(x.SHA)),
+		c.dim(x.Time.Local().Format("2006-01-02")), c.cyan(printable(tui.BranchLabel(x))), x.FileCount, printable(x.Subject))
 	if flags := tui.StashFlags(x); len(flags) > 0 {
-		_, _ = fmt.Fprintf(w, "       %s\n", strings.Join(flags, ", "))
+		_, _ = fmt.Fprintf(w, "       %s\n", c.yellow(strings.Join(flags, ", ")))
 	}
 }
 
@@ -246,7 +261,8 @@ func selectStash(list []stash.Stash, sel string) (stash.Stash, error) {
 func dropStashes(ctx context.Context, dir string, chosen []stash.Stash, dryRun, yes bool, stdout, stderr io.Writer) int {
 	var shas []string
 	seen := map[int]bool{}
-	_, _ = fmt.Fprintln(stdout, "Stashes to drop:")
+	c := paint(stdout)
+	_, _ = fmt.Fprintln(stdout, c.bold("Stashes to drop:"))
 	for _, x := range chosen {
 		if !seen[x.Index] {
 			seen[x.Index] = true
@@ -262,7 +278,7 @@ func dropStashes(ctx context.Context, dir string, chosen []stash.Stash, dryRun, 
 		_, _ = fmt.Fprintln(stderr, "not a terminal: pass --yes to drop, or --dry-run to preview")
 		return exitUnconfirmed
 	default:
-		_, _ = fmt.Fprintf(stdout, "\nDrop %d stash(es)? [y/N] ", len(shas))
+		_, _ = fmt.Fprintf(stdout, "\n%s %s ", c.bold(fmt.Sprintf("Drop %d stash(es)?", len(shas))), c.dim("[y/N]"))
 		line, _ := bufio.NewReader(stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
 			_, _ = fmt.Fprintln(stdout, "nothing dropped")
@@ -271,14 +287,14 @@ func dropStashes(ctx context.Context, dir string, chosen []stash.Stash, dryRun, 
 	}
 	rep, err := prune.DropStashes(ctx, dir, shas)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	for _, e := range rep.Dropped {
-		_, _ = fmt.Fprintf(stdout, "dropped %s; restore with: gh deadhead undo %s\n", shortSHA(e.SHA), e.Name)
+		_, _ = fmt.Fprintf(stdout, "%s %s; restore with: %s\n", c.green("dropped"), c.yellow(shortSHA(e.SHA)), c.cyan("gh deadhead undo "+e.Name))
 	}
 	for _, x := range rep.Failed {
-		_, _ = fmt.Fprintf(stderr, "not dropped: %s: %s\n", x.Name, x.Reason)
+		_, _ = fmt.Fprintf(stderr, "%s %s: %s\n", paint(stderr).red("not dropped:"), x.Name, x.Reason)
 	}
 	if len(rep.Failed) > 0 {
 		return exitPartial
