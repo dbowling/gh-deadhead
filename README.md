@@ -3,6 +3,8 @@
 A [`gh`](https://cli.github.com) extension that safely prunes local git branches
 that are already merged. Named after deadheading a plant: cutting off spent blooms.
 
+![Demo: browse branches, view a diff, delete the merged ones, then undo one](docs/images/demo.gif)
+
 > Status: early development. Run `gh deadhead --version` to check the install.
 
 ## Install
@@ -34,6 +36,11 @@ gh deadhead list            # classify local branches with evidence
 gh deadhead list --json     # same, machine-readable
 ```
 
+![gh deadhead list: local branches grouped by whether they are merged, with the evidence for each](docs/images/list.png)
+
+Output is colored on a terminal and plain when piped. `NO_COLOR` or
+`CLICOLOR=0` turns color off; `CLICOLOR_FORCE=1` keeps it on in a pipe.
+
 Flags: `--base`, `--remote-name`, `--no-fetch`, `--no-github`, `--refresh`,
 `--confidence safe|behind-remote|risky`.
 
@@ -49,6 +56,12 @@ deleted because it was not confirmed (or there was no terminal and no `--yes`),
 
 Three tabs (Clearly merged, Probably merged, Not in main) with a branch list on
 the left and details and changed files on the right.
+
+![The terminal UI: branch list on the left, pull request, proof and changed files on the right](docs/images/ui.png)
+
+Proven-merged branches start out selected; blocked ones cannot be selected.
+
+![Close-up of the tabs, with selected and blocked branches](docs/images/ui-selection.png)
 
 | Key | Action |
 | --- | --- |
@@ -182,6 +195,12 @@ prunable, the stash was made on the base, it is an autostash, or every tracked
 change is a file version the base has had (untracked files are not compared).
 Nothing is preselected. Keys: space select, enter files and diff, `s` sort by
 date or branch, `g` group, `d` drop (asks first).
+
+```bash
+gh deadhead stash list
+```
+
+![gh deadhead stash list: each stash with its branch, message and flags](docs/images/stash-list.png)
 
 ```bash
 gh deadhead stash list --json

@@ -119,7 +119,7 @@ func runConfig(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	path := filepath.Join(root, config.FileName)
 	if err := config.Init(path, *force); err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	_, _ = fmt.Fprintln(stdout, "wrote", path)
