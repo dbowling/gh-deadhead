@@ -350,7 +350,7 @@ func (m *StashModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.status = "nothing selected (space selects)"
 				break
 			}
-			out := []string{bold.Render(fmt.Sprintf("Drop %d stash(es)", len(m.chosen()))),
+			out := []string{red.Bold(true).Render(fmt.Sprintf("Drop %d stash(es)", len(m.chosen()))),
 				"Each is saved first; `gh deadhead undo` puts it back.", ""}
 			for _, s := range m.chosen() {
 				out = append(out, fmt.Sprintf("  %.8s  %s  %s", s.SHA, clean(BranchLabel(s)), clean(s.Subject)))
@@ -366,7 +366,7 @@ func (m *StashModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *StashModel) showReport(msg droppedMsg) {
-	out := []string{fmt.Sprintf("Dropped %d stash(es).", len(msg.rep.Dropped))}
+	out := []string{green.Bold(true).Render(fmt.Sprintf("Dropped %d stash(es).", len(msg.rep.Dropped)))}
 	for _, e := range msg.rep.Dropped {
 		out = append(out, fmt.Sprintf("  %.8s  restore: gh deadhead undo %s", e.SHA, e.Name))
 	}
@@ -419,13 +419,16 @@ func (m *StashModel) render() string {
 		left := max(m.width/2, 20)
 		rows, detail := m.listPane(left, body), m.detailPane(max(m.width-left-3, 10), body)
 		for i := range body {
-			lines = append(lines, fit(at(rows, i), left, g.Ellipsis)+" "+g.Sep+" "+at(detail, i))
+			lines = append(lines, fit(at(rows, i), left, g.Ellipsis)+" "+dim.Render(g.Sep)+" "+at(detail, i))
 		}
 	}
-	if m.status != "" && m.mode == stashList && !m.help {
+	switch {
+	case m.status != "" && m.mode == stashList && !m.help:
 		hint = m.status
+	case !m.help && m.mode != stashDropping:
+		hint = hints(hint)
 	}
-	out := []string{bold.Render(title), strings.Repeat(g.Rule, m.width)}
+	out := []string{magenta.Bold(true).Render(title), rule(g, m.width)}
 	out = append(out, pad(lines, body)...)
 	return strings.Join(append(out, hint), "\n")
 }
@@ -457,8 +460,14 @@ func (m *StashModel) listPane(width, height int) []string {
 		if i == m.cursor {
 			mark, cur = g.Cursor, len(lines)
 		}
-		line := fmt.Sprintf("%s%s %s %s (%d)", mark, box, s.Time.Format("01-02"), label, s.FileCount)
-		line = fit(line, width, g.Ellipsis)
+		date, count := s.Time.Format("01-02"), fmt.Sprintf("(%d)", s.FileCount)
+		if i != m.cursor { // the cursor row is one solid reversed bar
+			date, count = dim.Render(date), dim.Render(count)
+			if m.selected[s.Index] {
+				box = green.Render(box)
+			}
+		}
+		line := fit(fmt.Sprintf("%s%s %s %s %s", mark, box, date, label, count), width, g.Ellipsis)
 		if i == m.cursor {
 			line = reverse.Render(line)
 		}
@@ -471,7 +480,8 @@ func (m *StashModel) listPane(width, height int) []string {
 func (m *StashModel) detailPane(width, height int) []string {
 	s := m.current()
 	lines := wrap(clean(s.Subject), width)
-	lines = append(lines, "branch: "+clean(BranchLabel(*s)), "date:   "+s.Time.Format("2006-01-02 15:04"), fmt.Sprintf("commit: %.12s", s.SHA))
+	lines = append(lines, dim.Render("branch: ")+cyan.Render(clean(BranchLabel(*s))), dim.Render("date:   ")+s.Time.Format("2006-01-02 15:04"),
+		dim.Render("commit: ")+yellow.Render(fmt.Sprintf("%.12s", s.SHA)))
 	for _, f := range StashFlags(*s) {
 		lines = append(lines, styled(yellow, wrap(m.cfg.Glyphs.Warn+" "+f, width))...)
 	}

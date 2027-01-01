@@ -51,9 +51,9 @@ func (m *Model) showPlan(p prune.Plan) {
 	g := m.cfg.Glyphs
 	var out []string
 	add := func(s string) { out = append(out, s) }
-	add(bold.Render(fmt.Sprintf("Delete %d local branch(es)", len(p.Items))))
+	add(red.Bold(true).Render(fmt.Sprintf("Delete %d local branch(es)", len(p.Items))))
 	for _, it := range p.Items {
-		add(fmt.Sprintf("  %s  %s  %s", clean(it.Name), badge(it.Level), clean(it.Proof)))
+		add(fmt.Sprintf("  %s  %s  %s", clean(it.Name), badge(it.Level), dim.Render(clean(it.Proof))))
 		for _, w := range it.Warnings {
 			add(yellow.Render("      " + g.Warn + " " + clean(w)))
 		}
@@ -98,7 +98,7 @@ func (m *Model) showReport(msg reportMsg) {
 	if msg.err != nil {
 		out = append(out, red.Render("Nothing was deleted: "+clean(msg.err.Error())))
 	} else {
-		out = append(out, bold.Render(fmt.Sprintf("Deleted %d branch(es)", len(msg.rep.Deleted))))
+		out = append(out, green.Bold(true).Render(fmt.Sprintf("Deleted %d branch(es)", len(msg.rep.Deleted))))
 		for _, e := range msg.rep.Deleted {
 			out = append(out, fmt.Sprintf("  %s (was %.8s)", clean(e.Name), e.SHA))
 		}
@@ -115,7 +115,7 @@ func (m *Model) showReport(msg reportMsg) {
 			out = append(out, red.Render("  remote kept: "+clean(f.Name)+": "+clean(f.Reason)))
 		}
 		if len(msg.rep.Deleted) > 0 {
-			out = append(out, "", "Restore with: gh deadhead undo <branch>")
+			out = append(out, "", "Restore with: "+cyan.Render("gh deadhead undo <branch>"))
 		}
 	}
 	m.screen = screenReport
@@ -203,8 +203,8 @@ func (m *Model) runDelete() tea.Cmd {
 }
 
 func (m *Model) showRemoteConfirm() {
-	out := []string{bold.Render(fmt.Sprintf("Also delete %d branch(es) on %s", len(m.plan.Remote), clean(m.plan.Remotes))),
-		"This affects everyone who uses the repository.", ""}
+	out := []string{red.Bold(true).Render(fmt.Sprintf("Also delete %d branch(es) on %s", len(m.plan.Remote), clean(m.plan.Remotes))),
+		yellow.Render("This affects everyone who uses the repository."), ""}
 	for _, r := range m.plan.Remote {
 		out = append(out, fmt.Sprintf("  %s  %s  %.8s", clean(r.Branch), badge(r.Level), r.SHA))
 		for _, w := range r.Warnings {
@@ -225,7 +225,10 @@ func (m *Model) screenLines() []string {
 	case screenReport:
 		title, hint = "Done", "enter back to the list   q quit"
 	}
-	out := []string{bold.Render(title), strings.Repeat(m.cfg.Glyphs.Rule, m.width)}
+	out := []string{bold.Render(title), rule(m.cfg.Glyphs, m.width)}
 	out = append(out, pad(strings.Split(m.diff.View(), "\n"), max(m.height-3, 1))...)
+	if m.screen != screenDeleting {
+		hint = hints(hint)
+	}
 	return append(out, hint)
 }

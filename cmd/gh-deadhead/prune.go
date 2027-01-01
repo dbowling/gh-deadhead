@@ -67,11 +67,11 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	res, err := engine.Analyze(ctx, opts)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	for _, w := range res.Warnings {
-		_, _ = fmt.Fprintln(stderr, "warning:", w)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).yellow("warning:"), w)
 	}
 	var names []string
 	for _, b := range res.Branches {
@@ -83,6 +83,7 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if *remotes {
 		plan = prune.AddRemote(ctx, *dir, res, plan, lvl)
 	}
+	c, ce := paint(stdout), paint(stderr)
 	printPlan(stdout, lvl, plan)
 	switch {
 	case len(plan.Items) == 0 || *dryRun:
@@ -94,7 +95,7 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	default:
 		in := bufio.NewReader(stdin)
 		ask := func(question string) bool {
-			_, _ = fmt.Fprintf(stdout, "\n%s [y/N] ", question)
+			_, _ = fmt.Fprintf(stdout, "\n%s %s ", c.bold(question), c.dim("[y/N]"))
 			line, _ := in.ReadString('\n')
 			a := strings.ToLower(strings.TrimSpace(line))
 			return a == "y" || a == "yes"
@@ -110,20 +111,20 @@ func runPrune(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	rep, err := prune.Execute(ctx, *dir, res, plan)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	for _, e := range rep.Deleted {
-		_, _ = fmt.Fprintf(stdout, "deleted %s (was %s); restore with: gh deadhead undo %s\n", e.Name, shortSHA(e.SHA), e.Name)
+		_, _ = fmt.Fprintf(stdout, "%s %s (was %s); restore with: %s\n", c.green("deleted"), c.bold(e.Name), c.yellow(shortSHA(e.SHA)), c.cyan("gh deadhead undo "+e.Name))
 	}
 	for _, f := range rep.Failed {
-		_, _ = fmt.Fprintf(stderr, "not deleted: %s: %s\n", f.Name, f.Reason)
+		_, _ = fmt.Fprintf(stderr, "%s %s: %s\n", ce.red("not deleted:"), f.Name, f.Reason)
 	}
 	for _, e := range rep.DeletedRemote {
-		_, _ = fmt.Fprintf(stdout, "deleted %s/%s (was %s); restore with: gh deadhead undo --remote %s\n", e.Remote, e.Name, shortSHA(e.SHA), e.Name)
+		_, _ = fmt.Fprintf(stdout, "%s %s (was %s); restore with: %s\n", c.green("deleted"), c.bold(e.Remote+"/"+e.Name), c.yellow(shortSHA(e.SHA)), c.cyan("gh deadhead undo --remote "+e.Name))
 	}
 	for _, f := range rep.FailedRemote {
-		_, _ = fmt.Fprintf(stderr, "remote branch not deleted: %s: %s\n", f.Name, f.Reason)
+		_, _ = fmt.Fprintf(stderr, "%s %s: %s\n", ce.red("remote branch not deleted:"), f.Name, f.Reason)
 	}
 	if len(rep.Failed) > 0 || len(rep.FailedRemote) > 0 {
 		return exitPartial
@@ -139,45 +140,47 @@ func shortSHA(s string) string {
 }
 
 func printPlan(w io.Writer, lvl engine.Level, p prune.Plan) {
-	_, _ = fmt.Fprintf(w, "Local branches to delete (threshold %s): %d\n", lvl, len(p.Items))
+	c := paint(w)
+	warn := c.yellow("warning:")
+	_, _ = fmt.Fprintf(w, "%s (threshold %s): %d\n", c.bold("Local branches to delete"), c.level(lvl, lvl.String()), len(p.Items))
 	for _, it := range p.Items {
 		pr := ""
 		if it.PR != 0 {
-			pr = fmt.Sprintf(" #%d", it.PR)
+			pr = " " + c.cyan(fmt.Sprintf("#%d", it.PR))
 		}
-		_, _ = fmt.Fprintf(w, "  %s  %s  %s%s  %s\n", it.Name, shortSHA(it.SHA), it.Level, pr, it.Proof)
+		_, _ = fmt.Fprintf(w, "  %s  %s  %s%s  %s\n", c.bold(it.Name), c.yellow(shortSHA(it.SHA)), c.level(it.Level, it.Level.String()), pr, c.dim(it.Proof))
 		for _, x := range it.Warnings {
-			_, _ = fmt.Fprintf(w, "      warning: %s\n", x)
+			_, _ = fmt.Fprintf(w, "      %s %s\n", warn, x)
 		}
 	}
 	if wts := p.Worktrees(); len(wts) > 0 {
-		_, _ = fmt.Fprintf(w, "Worktrees to remove: %d\n", len(wts))
+		_, _ = fmt.Fprintf(w, "%s %d\n", c.bold("Worktrees to remove:"), len(wts))
 		for _, it := range wts {
 			_, _ = fmt.Fprintf(w, "  %s  (%s)\n", it.Worktree, it.Name)
 			if it.Ignored > 0 {
-				_, _ = fmt.Fprintf(w, "      warning: also deletes %d ignored file(s) or folder(s), which undo cannot restore\n", it.Ignored)
+				_, _ = fmt.Fprintf(w, "      %s also deletes %d ignored file(s) or folder(s), which undo cannot restore\n", c.red("warning:"), it.Ignored)
 			}
 		}
 	}
 	if p.Remotes != "" {
-		_, _ = fmt.Fprintf(w, "Remote branches to delete on %s: %d\n", p.Remotes, len(p.Remote))
+		_, _ = fmt.Fprintf(w, "%s %d\n", c.bold("Remote branches to delete on "+p.Remotes+":"), len(p.Remote))
 		for _, r := range p.Remote {
-			_, _ = fmt.Fprintf(w, "  %s  %s  %s\n", r.Branch, shortSHA(r.SHA), r.Level)
+			_, _ = fmt.Fprintf(w, "  %s  %s  %s\n", c.bold(r.Branch), c.yellow(shortSHA(r.SHA)), c.level(r.Level, r.Level.String()))
 			for _, x := range r.Warnings {
-				_, _ = fmt.Fprintf(w, "      warning: %s\n", x)
+				_, _ = fmt.Fprintf(w, "      %s %s\n", warn, x)
 			}
 		}
 		if len(p.RemoteSkipped) > 0 {
-			_, _ = fmt.Fprintf(w, "Remote branches kept: %d\n", len(p.RemoteSkipped))
+			_, _ = fmt.Fprintf(w, "%s %d\n", c.bold("Remote branches kept:"), len(p.RemoteSkipped))
 			for _, s := range p.RemoteSkipped {
-				_, _ = fmt.Fprintf(w, "  %s: %s\n", s.Name, s.Reason)
+				_, _ = fmt.Fprintf(w, "  %s: %s\n", s.Name, c.dim(s.Reason))
 			}
 		}
 	}
 	if len(p.Skipped) > 0 {
-		_, _ = fmt.Fprintf(w, "Skipped: %d\n", len(p.Skipped))
+		_, _ = fmt.Fprintf(w, "%s %d\n", c.bold("Skipped:"), len(p.Skipped))
 		for _, s := range p.Skipped {
-			_, _ = fmt.Fprintf(w, "  %s: %s\n", s.Name, s.Reason)
+			_, _ = fmt.Fprintf(w, "  %s: %s\n", s.Name, c.dim(s.Reason))
 		}
 	}
 }
@@ -211,7 +214,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	fail := func(err error) int {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	if *purge {
@@ -222,6 +225,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "purged %d undo ref(s) older than %d days\n", n, *days)
 		return exitOK
 	}
+	c := paint(stdout)
 	entries, err := prune.ReadLog(ctx, *dir)
 	if err != nil {
 		return fail(err)
@@ -234,7 +238,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			e := entries[i]
 			extra := ""
 			if e.PR != 0 {
-				extra = fmt.Sprintf("  #%d", e.PR)
+				extra = "  " + c.cyan(fmt.Sprintf("#%d", e.PR))
 			}
 			if e.Kind == prune.KindRemote {
 				extra += "  (on " + e.Remote + ")"
@@ -245,7 +249,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if e.Worktree != "" {
 				extra += "  worktree " + e.Worktree
 			}
-			_, _ = fmt.Fprintf(stdout, "%3d  %s  %s  %s%s\n", len(entries)-i, e.Time.Local().Format("2006-01-02 15:04"), shortSHA(e.SHA), e.Name, extra)
+			_, _ = fmt.Fprintf(stdout, "%3d  %s  %s  %s%s\n", len(entries)-i, c.dim(e.Time.Local().Format("2006-01-02 15:04")), c.yellow(shortSHA(e.SHA)), c.bold(e.Name), extra)
 		}
 		return exitOK
 	}
@@ -256,7 +260,7 @@ func runUndo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := prune.Restore(ctx, *dir, e); err != nil {
 		return fail(err)
 	}
-	_, _ = fmt.Fprintf(stdout, "restored %s at %s\n", e.Name, shortSHA(e.SHA))
+	_, _ = fmt.Fprintf(stdout, "%s %s at %s\n", c.green("restored"), c.bold(e.Name), c.yellow(shortSHA(e.SHA)))
 	if e.Worktree != "" {
 		_, _ = fmt.Fprintf(stdout, "its worktree was not recreated; run: git worktree add %q %q\n", e.Worktree, e.Name)
 	}

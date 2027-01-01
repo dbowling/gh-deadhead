@@ -123,11 +123,11 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		},
 	})
 	if _, err := tea.NewProgram(model, tea.WithContext(ctx)).Run(); err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	if err := model.Err(); err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	return exitOK

@@ -18,8 +18,51 @@ var (
 	yellow  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	red     = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	cyan    = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+	magenta = lipgloss.NewStyle().Foreground(lipgloss.Color("5"))
 	alarm   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true).Reverse(true)
 )
+
+// levelStyle is the color of a confidence level.
+func levelStyle(l engine.Level) lipgloss.Style {
+	switch l {
+	case engine.LevelSafe:
+		return green
+	case engine.LevelBehindRemote:
+		return yellow
+	case engine.LevelRisky:
+		return red
+	}
+	return dim
+}
+
+// prStyle follows GitHub's colors for a pull request state.
+func prStyle(state string, draft bool) lipgloss.Style {
+	switch {
+	case draft:
+		return dim
+	case strings.EqualFold(state, "merged"):
+		return magenta
+	case strings.EqualFold(state, "open"):
+		return green
+	}
+	return red
+}
+
+// hints colors a footer of "key action" pairs separated by two or more spaces.
+func hints(s string) string {
+	parts := strings.Split(s, "  ")
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		key, action, _ := strings.Cut(p, " ")
+		parts[i] = strings.Replace(parts[i], p, cyan.Render(key)+dim.Render(" "+action), 1)
+	}
+	return strings.Join(parts, "  ")
+}
+
+func rule(g Glyphs, w int) string { return dim.Render(strings.Repeat(g.Rule, max(w, 0))) }
 
 // View implements tea.Model.
 func (m *Model) View() tea.View {
@@ -38,7 +81,7 @@ func (m *Model) render() string {
 	var lines []string
 	switch {
 	case m.loadErr != nil:
-		lines = []string{"error: " + clean(m.loadErr.Error()), "", "q to quit"}
+		lines = []string{red.Render("error:") + " " + clean(m.loadErr.Error()), "", "q to quit"}
 	case m.res == nil:
 		lines = m.loadingLines()
 	case m.screen != screenBrowse:
@@ -46,7 +89,7 @@ func (m *Model) render() string {
 	case m.focus == focusDiff:
 		lines = m.diffLines()
 	default:
-		lines = []string{m.header(), m.tabs(), strings.Repeat(g.Rule, w)}
+		lines = []string{m.header(), m.tabs(), rule(g, w)}
 		body := h - 5
 		switch {
 		case m.help:
@@ -57,10 +100,10 @@ func (m *Model) render() string {
 			left := max(w*11/20, 20)
 			l, r := m.listLines(left, body), m.detailLines(w-left-3, body)
 			for i := 0; i < body; i++ {
-				lines = append(lines, fit(l[i], left, g.Ellipsis)+" "+g.Sep+" "+r[i])
+				lines = append(lines, fit(l[i], left, g.Ellipsis)+" "+dim.Render(g.Sep)+" "+r[i])
 			}
 		}
-		lines = append(lines, strings.Repeat(g.Rule, w), m.footer())
+		lines = append(lines, rule(g, w), m.footer())
 	}
 	if len(lines) > h {
 		lines = lines[:h]
@@ -84,8 +127,15 @@ func (m *Model) loadingLines() []string {
 }
 
 func (m *Model) header() string {
-	s := fmt.Sprintf("%s  base %s   threshold %s   sort %s   %d selected",
-		bold.Render("gh deadhead"), clean(m.res.BaseRef), m.threshold, sortNames[m.sortMode], len(m.Selected()))
+	n := len(m.Selected())
+	count := fmt.Sprintf("%d selected", n)
+	if n > 0 {
+		count = green.Bold(true).Render(count)
+	}
+	s := fmt.Sprintf("%s  %s %s   %s %s   %s %s   %s",
+		magenta.Bold(true).Render("gh deadhead"), dim.Render("base"), cyan.Render(clean(m.res.BaseRef)),
+		dim.Render("threshold"), levelStyle(m.threshold).Render(m.threshold.String()),
+		dim.Render("sort"), sortNames[m.sortMode], count)
 	if len(m.res.Warnings) > 0 {
 		s += "   " + yellow.Render(m.cfg.Glyphs.Warn+" "+clean(m.res.Warnings[0]))
 	}
@@ -102,8 +152,11 @@ func (m *Model) tabs() string {
 			}
 		}
 		label := fmt.Sprintf(" %d %s (%d) ", i+1, title, n)
+		style := []lipgloss.Style{green, yellow, magenta}[i]
 		if i == m.tab {
-			label = reverse.Render(label)
+			label = style.Bold(true).Reverse(true).Render(label)
+		} else {
+			label = " " + style.Render(strings.TrimSpace(label)) + " "
 		}
 		parts = append(parts, label)
 	}
@@ -152,30 +205,31 @@ func (m *Model) listLines(width, height int) []string {
 		b := rows[i]
 		mark := strings.Repeat(" ", lipgloss.Width(g.Cursor))
 		if i == cur {
-			mark = g.Cursor
+			mark = cyan.Render(g.Cursor)
 		}
 		box := g.Unchecked
 		switch {
 		case len(b.Blockers) > 0:
-			box = g.Blocked
+			box = red.Render(g.Blocked)
 		case !b.Selectable:
 			box = strings.Repeat(" ", lipgloss.Width(g.Unchecked))
 		case m.selected[b.Name]:
-			box = g.Checked
+			box = green.Render(g.Checked)
 		}
-		pr := ""
+		pr := strings.Repeat(" ", 6)
 		if b.PR != nil {
-			pr = fmt.Sprintf("#%d", b.PR.Number)
+			pr = prStyle(b.PR.State, b.PR.Draft).Render(fmt.Sprintf("%-6s", fmt.Sprintf("#%d", b.PR.Number)))
 		}
 		age := fmt.Sprintf("%4s", relAge(m.cfg.Now(), b.LastCommit))
-		if m.anyStale() {
-			if b.Stale {
-				age = yellow.Render(age + "*")
-			} else {
-				age += " "
-			}
+		switch {
+		case b.Stale:
+			age = yellow.Render(age + "*")
+		case m.anyStale():
+			age = dim.Render(age + " ")
+		default:
+			age = dim.Render(age)
 		}
-		tail := fmt.Sprintf(" %-6s %s %s", pr, badge(b.Level), age)
+		tail := fmt.Sprintf(" %s %s %s", pr, badge(b.Level), age)
 		nameW := width - lipgloss.Width(mark) - lipgloss.Width(box) - lipgloss.Width(tail) - 2
 		label := clean(b.Name)
 		if b.Pinned {
@@ -196,15 +250,15 @@ func (m *Model) detailLines(width, height int) []string {
 	if b == nil {
 		return pad(nil, height)
 	}
-	out := []string{g.Branch + " " + bold.Render(clean(b.Name))}
+	out := []string{cyan.Render(g.Branch) + " " + bold.Render(clean(b.Name))}
 	if p := b.PR; p != nil {
 		state := strings.ToLower(p.State)
 		if p.Draft {
 			state = "draft"
 		}
-		line := fmt.Sprintf("PR #%d %s", p.Number, state)
+		line := prStyle(p.State, p.Draft).Render(fmt.Sprintf("PR #%d %s", p.Number, state))
 		if p.MergedAt != nil {
-			line += " " + p.MergedAt.Format("2006-01-02")
+			line += dim.Render(" " + p.MergedAt.Format("2006-01-02"))
 		}
 		out = append(out, line, "  "+clean(p.Title))
 	}
@@ -217,12 +271,16 @@ func (m *Model) detailLines(width, height int) []string {
 			out = append(out, dim.Render(fmt.Sprintf(" %s #%d %s into %s", mark, p.Number, strings.ToLower(p.State), clean(p.Base))))
 		}
 	}
-	out = append(out, fmt.Sprintf("%d ahead, %d behind %s", b.Ahead, b.Behind, clean(m.res.BaseRef)))
+	out = append(out, dim.Render(fmt.Sprintf("%d ahead, %d behind %s", b.Ahead, b.Behind, clean(m.res.BaseRef))))
 	why := b.Reason
 	if n := len(b.Evidence); n > 0 && b.Group != engine.GroupNotInMain {
 		why = b.Evidence[n-1].Detail
 	}
-	out = append(out, wrap("Proof: "+clean(why), width)...)
+	proof := wrap("Proof: "+clean(why), width)
+	if b.Group != engine.GroupNotInMain {
+		proof = styled(levelStyle(b.Level), proof)
+	}
+	out = append(out, proof...)
 	if b.Stale {
 		out = append(out, styled(yellow, wrap(g.Warn+" stale: no commit for "+relAge(m.cfg.Now(), b.LastCommit)+" and not merged", width))...)
 	}
@@ -238,6 +296,8 @@ func (m *Model) detailLines(width, height int) []string {
 		for i, f := range b.Files {
 			marker := f.Marker
 			switch marker {
+			case "=":
+				marker = green.Render("=")
 			case "!":
 				marker = alarm.Render("!")
 			case "~":
@@ -252,7 +312,7 @@ func (m *Model) detailLines(width, height int) []string {
 			}
 			cur := " "
 			if m.focus == focusFiles && i == m.fileCur {
-				cur, path = ">", reverse.Render(path)
+				cur, path = cyan.Render(">"), reverse.Render(path)
 			}
 			out = append(out, fmt.Sprintf("%s %s %s %s", cur, marker, f.Status, path))
 		}
@@ -291,11 +351,11 @@ func (m *Model) footer() string {
 	case m.status != "":
 		return m.status
 	case m.focus == focusFiles:
-		return "up/down file   enter diff   esc back   ? help   q quit"
+		return hints("up/down file   enter diff   esc back   ? help   q quit")
 	}
-	s := "space select  a all  d delete  c confidence  s sort  / filter  o open PR  enter files  tab next  ? help  q quit"
+	s := hints("space select  a all  d delete  c confidence  s sort  / filter  o open PR  enter files  tab next  ? help  q quit")
 	if m.filter != "" {
-		s = "[filter: " + clean(m.filter) + "] " + s
+		s = yellow.Render("[filter: "+clean(m.filter)+"]") + " " + s
 	}
 	return s
 }
@@ -305,19 +365,19 @@ func (m *Model) pickerLines(height int) []string {
 	for i, l := range levels {
 		cur := "  "
 		if i == m.pickerCur {
-			cur = m.cfg.Glyphs.Cursor + " "
+			cur = cyan.Render(m.cfg.Glyphs.Cursor) + " "
 		}
 		out = append(out, cur+badge(l)+" "+l.String())
 		if i == m.pickerCur {
 			out = append(out, "      "+dim.Render(levelHelp[l]))
 		}
 	}
-	out = append(out, "", "enter apply   esc cancel")
+	out = append(out, "", hints("enter apply   esc cancel"))
 	return pad(out, height)
 }
 
 func helpLines(height int) []string {
-	return pad([]string{
+	lines := []string{
 		bold.Render("Keys"),
 		"  up/down, j/k     move",
 		"  tab, 1 2 3       switch group",
@@ -335,8 +395,14 @@ func helpLines(height int) []string {
 		"  m                file diff vs merge-base in your pager (pager: true)",
 		"  q                quit",
 		"",
-		"File markers: = same as base now   ~ base moved on   ! never in base",
-	}, height)
+		"File markers: " + green.Render("=") + " same as base now   " + yellow.Render("~") + " base moved on   " + alarm.Render("!") + " never in base",
+	}
+	for i, l := range lines {
+		if strings.HasPrefix(l, "  ") {
+			lines[i] = cyan.Render(l[:19]) + l[19:]
+		}
+	}
+	return pad(lines, height)
 }
 
 func (m *Model) diffLines() []string {
@@ -349,9 +415,9 @@ func (m *Model) diffLines() []string {
 		mode, other = other, mode
 	}
 	out := []string{bold.Render(clean(b.Name)+"  "+clean(b.Files[m.fileCur].Path)) + "  (" + mode + ")",
-		strings.Repeat(m.cfg.Glyphs.Rule, m.width)}
+		rule(m.cfg.Glyphs, m.width)}
 	out = append(out, pad(strings.Split(m.diff.View(), "\n"), max(m.height-3, 1))...)
-	return append(out, "up/down scroll   b "+other+"   esc back")
+	return append(out, hints("up/down scroll   b "+other+"   esc back"))
 }
 
 // colorDiff sanitizes and colors unified diff text.

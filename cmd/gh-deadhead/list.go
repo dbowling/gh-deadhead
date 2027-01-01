@@ -62,11 +62,11 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	res, err := engine.Analyze(ctx, opts)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 		return exitError
 	}
 	for _, w := range res.Warnings {
-		_, _ = fmt.Fprintln(stderr, "warning:", w)
+		_, _ = fmt.Fprintln(stderr, paint(stderr).yellow("warning:"), w)
 	}
 	if *staleOnly {
 		res.Branches = slices.DeleteFunc(res.Branches, func(b *engine.Branch) bool { return !b.Stale })
@@ -76,7 +76,7 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
-			_, _ = fmt.Fprintln(stderr, "error:", err)
+			_, _ = fmt.Fprintln(stderr, paint(stderr).red("error:"), err)
 			return exitError
 		}
 		return exitOK
@@ -86,9 +86,13 @@ func runList(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func printList(w io.Writer, res *engine.Result) {
-	_, _ = fmt.Fprintf(w, "base: %s   threshold: %s\n", res.BaseRef, res.Threshold)
+	c := paint(w)
+	_, _ = fmt.Fprintf(w, "%s %s   %s %s\n", c.dim("base:"), c.cyan(res.BaseRef), c.dim("threshold:"), c.level(res.Threshold, res.Threshold.String()))
 	titles := map[engine.Group]string{
 		engine.GroupClearly: "Clearly merged", engine.GroupProbably: "Probably merged", engine.GroupNotInMain: "Not in main",
+	}
+	tint := map[engine.Group]func(string) string{
+		engine.GroupClearly: c.green, engine.GroupProbably: c.yellow, engine.GroupNotInMain: c.magenta,
 	}
 	for _, g := range []engine.Group{engine.GroupClearly, engine.GroupProbably, engine.GroupNotInMain} {
 		var rows []*engine.Branch
@@ -97,29 +101,31 @@ func printList(w io.Writer, res *engine.Result) {
 				rows = append(rows, b)
 			}
 		}
-		_, _ = fmt.Fprintf(w, "\n%s (%d)\n", titles[g], len(rows))
+		_, _ = fmt.Fprintf(w, "\n%s\n", c.bold(tint[g](fmt.Sprintf("%s (%d)", titles[g], len(rows)))))
 		for _, b := range rows {
 			mark := " "
 			if b.Preselected {
-				mark = "*"
+				mark = c.green("*")
 			}
 			why := b.Reason
 			if len(b.Evidence) > 0 {
 				why = b.Evidence[len(b.Evidence)-1].Detail
 			}
+			why = c.dim(why)
 			if b.Stale {
-				why = "stale: " + why
+				why = c.yellow("stale:") + " " + why
 			}
 			pr := ""
 			if b.PR != nil {
 				pr = fmt.Sprintf("#%d", b.PR.Number)
 			}
-			_, _ = fmt.Fprintf(w, " %s %-14s %-32s %-6s %5s  %s\n", mark, b.Level, b.Name, pr, age(b.LastCommit), why)
+			_, _ = fmt.Fprintf(w, " %s %s %s %s %5s  %s\n", mark, c.level(b.Level, fmt.Sprintf("%-14s", b.Level)),
+				c.bold(fmt.Sprintf("%-32s", b.Name)), c.cyan(fmt.Sprintf("%-6s", pr)), age(b.LastCommit), why)
 			if len(b.Blockers) > 0 {
-				_, _ = fmt.Fprintf(w, "      blocked: %s\n", strings.Join(b.Blockers, "; "))
+				_, _ = fmt.Fprintf(w, "      %s %s\n", c.red("blocked:"), strings.Join(b.Blockers, "; "))
 			}
 			for _, x := range b.Warnings {
-				_, _ = fmt.Fprintf(w, "      warning: %s\n", x)
+				_, _ = fmt.Fprintf(w, "      %s %s\n", c.yellow("warning:"), x)
 			}
 		}
 	}
